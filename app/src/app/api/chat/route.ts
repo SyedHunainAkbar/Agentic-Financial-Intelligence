@@ -1,39 +1,25 @@
 import { NextResponse } from "next/server";
 import { dbError } from "@/lib/guard";
-import { buildContextPack, matchIntent, groundedAnswer, aiAnswer, aiConfigured, validate } from "@/lib/chat";
+import { buildContextPack, aiConfigured, validate, defaultModel } from "@/lib/chat";
 import { DEFAULT_TARGET } from "@/lib/queries";
+import { matchLibraryIntent } from "@/lib/grounded-intents";
+import { groundedAnswer } from "@/lib/grounded";
+import { runAgent } from "@/lib/agent/loop";
+import { runTool, TOOL_SCHEMAS } from "@/lib/agent/tools";
+import { makeModelClient } from "@/lib/agent/client";
+import { retrieve, ragMode } from "@/lib/rag";
+import { checkBudget, recordUsage, hashIp, clientIp, costUsd, type Tier } from "@/lib/ai-usage";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
-// Simple in-memory fixed-window rate limit: 20 requests per hour per IP.
-const WINDOW_MS = 60 * 60 * 1000;
-const LIMIT = 20;
-const g = globalThis as unknown as { __afiChatHits?: Map<string, number[]> };
-g.__afiChatHits ??= new Map();
-
-function rateLimited(ip: string): boolean {
-  const now = Date.now();
-  const hits = (g.__afiChatHits!.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (hits.length >= LIMIT) {
-    g.__afiChatHits!.set(ip, hits);
-    return true;
-  }
-  hits.push(now);
-  g.__afiChatHits!.set(ip, hits);
-  return false;
-}
-
-function clientIp(req: Request): string {
-  const xff = req.headers.get("x-forwarded-for");
-  return (xff ? xff.split(",")[0] : "") || req.headers.get("x-real-ip") || "local";
+function passcodeOk(req: Request): boolean {
+  const expected = process.env.AFI_DEMO_PASSCODE ?? "";
+  const got = req.headers.get("x-afi-passcode") ?? "";
+  return !!expected && got === expected;
 }
 
 export async function POST(req: Request) {
-  const ip = clientIp(req);
-  if (rateLimited(ip)) {
-    return NextResponse.json({ error: "Rate limit reached (20 questions per hour). Try again later." }, { status: 429 });
-  }
-
   let body: any;
   try {
     body = await req.json();
@@ -43,52 +29,160 @@ export async function POST(req: Request) {
 
   const question = String(body?.question ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 1000);
   const target = String(body?.target ?? DEFAULT_TARGET).trim() || DEFAULT_TARGET;
-  const history = Array.isArray(body?.history)
-    ? body.history
-        .filter((m: any) => (m?.role === "user" || m?.role === "assistant") && typeof m?.content === "string")
-        .map((m: any) => ({ role: m.role, content: String(m.content).slice(0, 2000) }))
-    : [];
+  const requestedMode = body?.mode === "ai" ? "ai" : "grounded";
 
   if (!question) return NextResponse.json({ error: "Ask a question." }, { status: 400 });
+
+  const tier: Tier = passcodeOk(req) ? "passcode" : "public";
+  const ipHash = hashIp(clientIp(req));
 
   try {
     const pack = await buildContextPack(target);
     if (!pack) return NextResponse.json({ error: "Unknown target." }, { status: 404 });
 
-    // Grounded template is always available as the fallback and the chart source.
-    const intent = matchIntent(question);
-    const grounded = await groundedAnswer(intent, pack);
+    const intent = matchLibraryIntent(question);
 
-    let answer = grounded.answer;
-    let citations = grounded.citations;
-    let mode: "AI" | "Grounded" = "Grounded";
+    // Grounded answer + its Agent steps are always computed: it is the chart
+    // source, the AI fallback, and the "verified grounded answer" when a
+    // safeguard trips.
+    const grounded = await groundedAnswer(intent, target);
+    const groundedCheck = validate(grounded.answer, grounded.citations, pack);
 
-    if (aiConfigured()) {
-      try {
-        const ai = await aiAnswer(question, pack, history);
-        answer = ai.answer;
-        citations = ai.citations;
-        mode = "AI";
-      } catch {
-        // Any error or 15s timeout falls back to the grounded answer already set.
-        mode = "Grounded";
-      }
+    // Retrieval for the Sources drawer (both modes show it).
+    let sources: { id: string; title: string; source: string; score: number; bm25Rank: number; vecRank: number | null }[] = [];
+    let retrievalMode: "lexical" | "hybrid" = ragMode();
+    try {
+      const r = await retrieve(question);
+      retrievalMode = r.mode;
+      sources = r.docs.map((d) => ({ id: d.doc.id, title: d.doc.title, source: d.doc.source, score: +d.score.toFixed(4), bm25Rank: d.bm25Rank, vecRank: d.vecRank }));
+    } catch {
+      sources = [];
     }
 
-    const check = validate(answer, citations, pack);
-    const chart = grounded.chart ?? undefined;
+    const base = {
+      intent,
+      tier,
+      model: defaultModel(),
+      chart: grounded.chart ?? undefined,
+      sources,
+      retrieval_mode: retrievalMode,
+      show_review_queue: intent === "authority",
+    };
 
-    return NextResponse.json({
-      answer,
-      mode,
-      citations: check.citations,
-      numeric_check: check.numeric_check,
-      unsupported: check.unsupported,
-      chart,
-      // The resolved items so the client can render citation chips and the sheet
-      // without a second round trip. Only pack data, never credentials.
-      pack: pack.items.filter((it) => check.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
-    });
+    // --- Grounded mode requested, or AI not configured: deterministic answer ---
+    if (requestedMode !== "ai" || !aiConfigured()) {
+      await recordUsage({ ipHash, tier, outcome: "FALLBACK", target, mode: "Grounded" });
+      return NextResponse.json({
+        ...base,
+        answer: grounded.answer,
+        mode: "Grounded",
+        agent_status: "Verified",
+        citations: groundedCheck.citations,
+        numeric_check: groundedCheck.numeric_check,
+        unsupported: groundedCheck.unsupported,
+        steps: grounded.steps,
+        pack: pack.items.filter((it) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
+      });
+    }
+
+    // --- AI mode: enforce budget first ---
+    const budget = await checkBudget(ipHash, tier);
+    if (!budget.allowed) {
+      await recordUsage({ ipHash, tier, outcome: "BUDGET", target, mode: "Grounded" });
+      return NextResponse.json({
+        ...base,
+        answer: grounded.answer,
+        mode: "Grounded",
+        agent_status: "Verified",
+        notice: budget.reason,
+        citations: groundedCheck.citations,
+        numeric_check: groundedCheck.numeric_check,
+        unsupported: groundedCheck.unsupported,
+        steps: grounded.steps,
+        pack: pack.items.filter((it) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
+      });
+    }
+
+    // --- AI agent loop with safeguards ---
+    const started = Date.now();
+    try {
+      const client = makeModelClient();
+      const agent = await runAgent(question, target, client, runTool, TOOL_SCHEMAS);
+      const latencyMs = Date.now() - started;
+
+      // Validate against the pack plus the tool rows the agent gathered.
+      const toolPack = {
+        ...pack,
+        items: [...pack.items, ...agent.rows],
+        byId: { ...pack.byId, ...Object.fromEntries(agent.rows.map((r) => [r.id, r])) },
+      };
+      const check = validate(agent.answer, agent.citations, toolPack as any);
+      const uncited = agent.answer.trim() && check.citations.length === 0;
+
+      const usage = agent.usage;
+      const promptTokens = usage?.prompt_tokens ?? 0;
+      const completionTokens = usage?.completion_tokens ?? 0;
+      const totalTokens = usage?.total_tokens ?? promptTokens + completionTokens;
+
+      // Safeguard: empty, uncited, or failed numeric check -> grounded fallback,
+      // but keep the AI answer collapsed as "verified grounded answer" context.
+      if (!agent.answer.trim() || uncited) {
+        await recordUsage({ ipHash, tier, model: defaultModel(), promptTokens, completionTokens, totalTokens, latencyMs, outcome: "FALLBACK", target, mode: "Grounded" });
+        return NextResponse.json({
+          ...base,
+          answer: grounded.answer,
+          mode: "Grounded",
+          agent_status: "Fell back",
+          notice: "The AI answer was empty or uncited; showing the verified grounded answer.",
+          citations: groundedCheck.citations,
+          numeric_check: groundedCheck.numeric_check,
+          unsupported: groundedCheck.unsupported,
+          steps: agent.steps.length ? agent.steps : grounded.steps,
+          latency_ms: latencyMs,
+          tokens: totalTokens,
+          cost_usd: +costUsd(promptTokens, completionTokens).toFixed(5),
+          pack: pack.items.filter((it) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
+        });
+      }
+
+      // AI answer accepted (numeric check may still be false -> "Check numbers").
+      await recordUsage({ ipHash, tier, model: defaultModel(), promptTokens, completionTokens, totalTokens, latencyMs, outcome: "AI", target, mode: "AI" });
+      return NextResponse.json({
+        ...base,
+        answer: agent.answer,
+        mode: "AI",
+        agent_status: check.numeric_check ? "Verified" : "Fell back",
+        citations: check.citations,
+        numeric_check: check.numeric_check,
+        unsupported: check.unsupported,
+        steps: agent.steps,
+        latency_ms: latencyMs,
+        tokens: totalTokens,
+        cost_usd: +costUsd(promptTokens, completionTokens).toFixed(5),
+        // When the numeric check fails, the client shows a "Check numbers" badge
+        // and a collapsed verified grounded answer.
+        verified_grounded: check.numeric_check ? undefined : grounded.answer,
+        rows: [...pack.items, ...agent.rows].filter((it) => check.citations.includes(it.id)).map(({ id, label, value, detail }: any) => ({ id, label, value, detail })),
+        pack: [...pack.items, ...agent.rows].filter((it) => check.citations.includes(it.id)).map(({ id, label, value, detail }: any) => ({ id, label, value, detail })),
+      });
+    } catch {
+      // Timeout or endpoint error: grounded fallback.
+      const latencyMs = Date.now() - started;
+      await recordUsage({ ipHash, tier, model: defaultModel(), latencyMs, outcome: "FALLBACK", target, mode: "Grounded" });
+      return NextResponse.json({
+        ...base,
+        answer: grounded.answer,
+        mode: "Grounded",
+        agent_status: "Fell back",
+        notice: "The AI call timed out or failed; showing the verified grounded answer.",
+        citations: groundedCheck.citations,
+        numeric_check: groundedCheck.numeric_check,
+        unsupported: groundedCheck.unsupported,
+        steps: grounded.steps,
+        latency_ms: latencyMs,
+        pack: pack.items.filter((it) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
+      });
+    }
   } catch (e) {
     return dbError(e);
   }

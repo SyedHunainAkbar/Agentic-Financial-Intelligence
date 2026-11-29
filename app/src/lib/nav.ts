@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Network,
   Sparkles,
+  PlayCircle,
 } from "lucide-react";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon };
@@ -34,6 +35,7 @@ export const NAV: NavGroup[] = [
   {
     section: "Operate",
     items: [
+      { href: "/scenarios", label: "Scenarios", icon: PlayCircle },
       { href: "/ask", label: "Ask AFI", icon: MessageSquare },
       { href: "/chat", label: "Evidence Chat", icon: MessagesSquare },
       { href: "/agents", label: "Agent Trace", icon: Bot },

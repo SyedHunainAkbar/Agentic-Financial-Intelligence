@@ -35,11 +35,17 @@ const DEFAULTS = {
 type Assumptions = typeof DEFAULTS;
 
 function readAssumptions(params: URLSearchParams): Assumptions {
-  const n = (k: keyof Assumptions) => {
-    const v = Number(params.get(k));
-    return Number.isFinite(v) && params.get(k) !== null && params.get(k) !== "" ? v : DEFAULTS[k];
+  const n = (k: keyof Assumptions, ...aliases: string[]) => {
+    for (const key of [k as string, ...aliases]) {
+      const raw = params.get(key);
+      const v = Number(raw);
+      if (Number.isFinite(v) && raw !== null && raw !== "") return v;
+    }
+    return DEFAULTS[k];
   };
-  return { in_cost: n("in_cost"), out_cost: n("out_cost"), rate: n("rate"), minutes: n("minutes"), per_month: n("per_month") };
+  // `out` is accepted as a short alias for out_cost so scenario deep links like
+  // /economics?out=12.5 work.
+  return { in_cost: n("in_cost"), out_cost: n("out_cost", "out"), rate: n("rate"), minutes: n("minutes"), per_month: n("per_month") };
 }
 
 const usd = (v: number, dp = 2) => `$${v.toLocaleString(undefined, { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;

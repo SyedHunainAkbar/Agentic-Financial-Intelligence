@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { post } from "@/lib/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -81,8 +82,14 @@ function statusVariant(status: string): "default" | "secondary" | "destructive" 
 }
 
 export default function AskConsole() {
-  const [text, setText] = useState(PRESETS[0].text);
-  const [model, setModel] = useState(PRESETS[0].model);
+  const params = useSearchParams();
+  const preset = params.get("preset");
+  // A scenario deep link prefills the prompt. It never auto-submits; the user
+  // still presses the button. If the preset matches a known provider-reject
+  // example, select that model so the gate behaves as the scenario promises.
+  const presetModel = preset && /deepseek/i.test(preset) ? "deepseek-chat" : preset && /\bdeepseek-chat\b/i.test(preset) ? "deepseek-chat" : PRESETS[0].model;
+  const [text, setText] = useState(preset || PRESETS[0].text);
+  const [model, setModel] = useState(presetModel);
   const [runs, setRuns] = useState(5);
   const [busy, setBusy] = useState(false);
   const [reqs, setReqs] = useState<Req[]>([]);

@@ -9,6 +9,7 @@ type Step = { href: string; selector: string; title: string; text: string };
 // Nine-step spotlight tour across the platform. Each step navigates to its page
 // then highlights an element tagged with data-tour="...".
 const STEPS: Step[] = [
+  { href: "/scenarios", selector: '[data-tour="scenarios"]', title: "Scenarios", text: "Fifteen one-click paths across the platform. Every path ends in evidence, a refusal, or a human. Start here, then follow the tour." },
   { href: "/", selector: '[data-tour="briefing"]', title: "Executive Briefing", text: "The one-screen answer: how often AI assistants recommend the card, what drives it, and what a person must decide." },
   { href: "/", selector: '[data-tour="shelf-map"]', title: "AI Shelf Map", text: "Every tracked card by verified APR and AI recommendation rate. Price does not buy visibility." },
   { href: "/overview", selector: '[data-tour="profile-matrix"]', title: "Profile matrix", text: "Recommendation rate across the 2^4 consumer-priority profiles, with Wilson intervals on hover." },

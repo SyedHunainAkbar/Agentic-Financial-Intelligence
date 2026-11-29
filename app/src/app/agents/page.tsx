@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getAgentSummary, getTraceOptions, getDecisionMemory } from "@/lib/queries";
+import { getAgentSummary, getTraceOptions, getDecisionMemory, getRunTrace, getProposalTrace } from "@/lib/queries";
 import { safe } from "@/components/Setup";
 import { ErrorState } from "@/components/States";
 import { PageHeader } from "@/components/PageHeader";
@@ -52,6 +52,19 @@ export default async function AgentsPage() {
   if (r.error || !r.data) return <ErrorState message={r.error instanceof Error ? r.error.message : "Unknown error"} />;
   const [summary, options, memory] = r.data;
 
+  // Resolve the first trace on the server so the client never fetches a
+  // relative URL during render (which throws ERR_INVALID_URL in Node).
+  const firstRun = options.runs[0];
+  const firstProp = options.proposals[0];
+  const initialSel = firstRun ? `run:${firstRun.run_id}` : firstProp ? `prop:${firstProp.action_id}` : "";
+  const initial = await safe(async () => {
+    if (firstRun) return { kind: "run" as const, trace: await getRunTrace(firstRun.run_id) };
+    if (firstProp) return { kind: "proposal" as const, trace: await getProposalTrace(firstProp.action_id) };
+    return null;
+  });
+  const initialTrace = initial.data?.trace ?? null;
+  const initialKind = initial.data?.kind ?? null;
+
   return (
     <>
       <PageHeader
@@ -68,7 +81,13 @@ export default async function AgentsPage() {
       </div>
 
       <div className="mt-4">
-        <TraceExplorer runs={options.runs} proposals={options.proposals} />
+        <TraceExplorer
+          runs={options.runs}
+          proposals={options.proposals}
+          initialSel={initialSel}
+          initialTrace={initialTrace}
+          initialKind={initialKind}
+        />
       </div>
 
       <div className="mt-4">

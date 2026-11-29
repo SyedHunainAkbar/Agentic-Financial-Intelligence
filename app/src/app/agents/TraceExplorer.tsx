@@ -59,15 +59,28 @@ function fmt(v: unknown) {
   return JSON.stringify(v, null, 2);
 }
 
-export function TraceExplorer({ runs, proposals }: { runs: RunOpt[]; proposals: PropOpt[] }) {
-  const [sel, setSel] = useState<string>(runs[0] ? `run:${runs[0].run_id}` : proposals[0] ? `prop:${proposals[0].action_id}` : "");
-  const [trace, setTrace] = useState<any>(null);
-  const [kind, setKind] = useState<"run" | "proposal" | null>(null);
+export function TraceExplorer({
+  runs,
+  proposals,
+  initialSel = "",
+  initialTrace = null,
+  initialKind = null,
+}: {
+  runs: RunOpt[];
+  proposals: PropOpt[];
+  initialSel?: string;
+  initialTrace?: any;
+  initialKind?: "run" | "proposal" | null;
+}) {
+  const [sel, setSel] = useState<string>(initialSel || (runs[0] ? `run:${runs[0].run_id}` : proposals[0] ? `prop:${proposals[0].action_id}` : ""));
+  const [trace, setTrace] = useState<any>(initialTrace);
+  const [kind, setKind] = useState<"run" | "proposal" | null>(initialKind);
   const [loading, setLoading] = useState(false);
 
   async function load(value: string) {
     setSel(value);
     setTrace(null);
+    setKind(null);
     setLoading(true);
     const [k, id] = value.split(":");
     const qs = k === "run" ? `run=${id}` : `proposal=${id}`;
@@ -79,9 +92,6 @@ export function TraceExplorer({ runs, proposals }: { runs: RunOpt[]; proposals: 
       setLoading(false);
     }
   }
-
-  // Auto-load first selection once.
-  if (sel && !trace && !loading && kind === null) void load(sel);
 
   const runChecks = (t: any): Check[] => {
     const obs: any[] = t.observations ?? [];

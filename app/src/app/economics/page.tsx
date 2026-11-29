@@ -5,6 +5,7 @@ import { ErrorState } from "@/components/States";
 import { PageHeader } from "@/components/PageHeader";
 import { dataAsOfNow } from "@/lib/meta";
 import { EconomicsPanel } from "./EconomicsPanel";
+import { AiUsageCard } from "./AiUsageCard";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "AFI · Unit economics" };
@@ -23,6 +24,7 @@ export default async function EconomicsPage() {
         dataAsOf={dataAsOfNow()}
       />
       <EconomicsPanel econ={econ} />
+      <AiUsageCard />
     </>
   );
 }

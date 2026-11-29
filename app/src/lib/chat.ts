@@ -31,13 +31,8 @@ const EFFECT_LABEL: Record<string, string> = {
   f_apr: "APR importance",
 };
 
-// Pull every number out of a string (for the numeric fidelity check and for
-// recording what each pack item asserts).
-function numbersIn(s: string): number[] {
-  const out: number[] = [];
-  for (const m of s.matchAll(/-?\d+(?:\.\d+)?/g)) out.push(Math.abs(Number(m[0])));
-  return out;
-}
+import { numbersIn, validate as validatePure } from "./chat-validate";
+export { validate } from "./chat-validate";
 
 export async function buildContextPack(target: string): Promise<ContextPack | null> {
   const ctx = await getTargetContext(target);
@@ -222,28 +217,17 @@ export async function groundedAnswer(intent: Intent, pack: ContextPack): Promise
   }
 }
 
-// ---------- validation ----------
-// Drop cited IDs not in the pack; record whether every number in the answer
-// appears somewhere in the pack (numeric fidelity).
-export function validate(answer: string, citations: string[], pack: ContextPack) {
-  const valid = citations.filter((c) => pack.byId[c] !== undefined);
-  const packNumbers = new Set<number>();
-  for (const it of pack.items) for (const n of it.numbers) packNumbers.add(n);
-  // Also allow small structural integers the templates use (bullet counts, etc.).
-  const ignore = new Set([0, 1, 2, 3]);
-  const answerNumbers = (answer.match(/-?\d+(?:\.\d+)?/g) ?? []).map((s) => Math.abs(Number(s)));
-  const unsupported = answerNumbers.filter((n) => !ignore.has(n) && !packNumbers.has(n) && !hasApprox(packNumbers, n));
-  return { citations: valid, numeric_check: unsupported.length === 0, unsupported: [...new Set(unsupported)] };
-}
-
-function hasApprox(set: Set<number>, n: number): boolean {
-  for (const v of set) if (Math.abs(v - n) < 0.05) return true;
-  return false;
-}
+// validate() is re-exported from ./chat-validate above. validatePure is kept
+// imported in case internal callers need it directly.
+void validatePure;
 
 // ---------- AI mode (managed OpenAI endpoint) ----------
 export function aiConfigured(): boolean {
   return !!(process.env.ASU_AI_API_KEY && process.env.ASU_AI_BASE_URL);
+}
+
+export function defaultModel(): string {
+  return process.env.ASU_AI_MODEL || "gpt-5.4-mini";
 }
 
 const SYSTEM_PROMPT = `You are AFI Evidence Chat, answering questions about one credit card's AI recommendation performance for a bank audience.
@@ -266,17 +250,17 @@ export async function aiAnswer(
   question: string,
   pack: ContextPack,
   history: HistoryMsg[]
-): Promise<{ answer: string; citations: string[] }> {
+): Promise<{ answer: string; citations: string[]; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } }> {
   const base = process.env.ASU_AI_BASE_URL!.replace(/\/$/, "");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
+  const timer = setTimeout(() => controller.abort(), 20_000);
   try {
     const res = await fetch(`${base}/chat/completions`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${process.env.ASU_AI_API_KEY}` },
       signal: controller.signal,
       body: JSON.stringify({
-        model: "gpt-5.4-mini",
+        model: defaultModel(),
         temperature: 0.2,
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
@@ -291,7 +275,7 @@ export async function aiAnswer(
     const answer: string = json?.choices?.[0]?.message?.content ?? "";
     if (!answer.trim()) throw new Error("Empty completion");
     const citations = [...new Set((answer.match(/\[([A-Za-z0-9_]+)\]/g) ?? []).map((m) => m.slice(1, -1)))];
-    return { answer, citations };
+    return { answer, citations, usage: json?.usage };
   } finally {
     clearTimeout(timer);
   }

@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/lib/chat.test.ts"
+    "test": "tsx --test src/lib/chat.test.ts src/lib/library.test.ts src/lib/agent.test.ts src/lib/rag.test.ts src/lib/budget.test.ts"
   },
   "engines": {
     "node": ">=20"
