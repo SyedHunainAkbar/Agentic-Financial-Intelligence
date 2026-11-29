@@ -55,8 +55,23 @@ Rules:
 - Do not invent numbers. Every number must come from a tool result.
 Keep the final answer under 160 words.`;
 
-function extractCitations(text: string): string[] {
-  return [...new Set((text.match(/\[([A-Za-z0-9_]+)\]/g) ?? []).map((m) => m.slice(1, -1)))];
+// Citations: [ID] or 【ID】 forms, plus any known tool-row ID written bare
+// (models sometimes drop the brackets). Unknown IDs are dropped later by validate().
+function extractCitations(text: string, knownIds: string[] = []): string[] {
+  const found = new Set<string>();
+  for (const m of text.matchAll(/[\[【]\s*([A-Za-z0-9_]+)\s*[\]】]/g)) found.add(m[1]);
+  for (const id of knownIds) {
+    if (new RegExp(`(^|[^A-Za-z0-9_])${id}([^A-Za-z0-9_]|$)`).test(text)) found.add(id);
+  }
+  return [...found];
+}
+
+// Message content can arrive as a string or as an array of text parts.
+function textOf(msg: ChatMessage | undefined): string {
+  const c = (msg as any)?.content;
+  if (typeof c === "string") return c;
+  if (Array.isArray(c)) return c.map((p: any) => (typeof p === "string" ? p : p?.text ?? "")).join("");
+  return "";
 }
 
 // ---- AI agent loop ----
@@ -84,9 +99,11 @@ export async function runAgent(
 
     const calls = msg.tool_calls ?? [];
     if (calls.length === 0) {
-      // Final answer.
-      const answer = msg.content ?? "";
-      return { answer, citations: extractCitations(answer), steps, rows, usage };
+      const answer = textOf(msg);
+      const ids = rows.map((r) => r.id);
+      const citations = extractCitations(answer, ids);
+      if (answer.trim() && citations.length) return { answer, citations, steps, rows, usage };
+      return finalize(messages, rows, steps, client, usage);
     }
 
     // Execute each tool call (capped by the loop and the remaining budget).
@@ -111,14 +128,30 @@ export async function runAgent(
       });
     }
     // If we have hit the step cap, ask once more for a final answer with no tools.
-    if (steps.length >= MAX_STEPS) {
-      const finalCompletion = await client([...messages, { role: "system", content: "Step budget reached. Give the final answer now, citing tool result IDs. Do not call tools." }], []);
-      usage = finalCompletion.usage ?? usage;
-      const answer = finalCompletion.choices[0]?.message?.content ?? "";
-      return { answer, citations: extractCitations(answer), steps, rows, usage };
-    }
+    if (steps.length >= MAX_STEPS) return finalize(messages, rows, steps, client, usage);
   }
-  return { answer: "", citations: [], steps, rows, usage };
+  return finalize(messages, rows, steps, client, usage);
+}
+
+// Final synthesis: one no-tools call that must cite the gathered row IDs. Used
+// when the step budget is spent, the loop ends, or the model answered without
+// citations. The route still validates citations and numbers afterwards.
+async function finalize(
+  messages: ChatMessage[],
+  rows: ToolRow[],
+  steps: AgentStep[],
+  client: ModelClient,
+  usage: ChatCompletion["usage"] | undefined
+) {
+  const ids = [...new Set(rows.map((r) => r.id))];
+  if (!ids.length) return { answer: "", citations: [], steps, rows, usage };
+  const evidence = rows.map((r) => `[${r.id}] ${r.label}: ${r.value}${r.detail ? ` (${r.detail})` : ""}`).join("\n");
+  const instruction = `Write the final answer now using only this evidence. Do not call tools. Cite IDs in square brackets after each claim, choosing from: ${ids.join(", ")}. Lead with a plain-language answer, then one line beginning "Detail:". Under 160 words. Decision authority is human only.\n\nEvidence:\n${evidence}`;
+  const finalMsgs: ChatMessage[] = [messages[0], messages[1], { role: "user", content: instruction }];
+  const fc = await client(finalMsgs, []);
+  usage = fc.usage ?? usage;
+  const answer = textOf(fc.choices[0]?.message);
+  return { answer, citations: extractCitations(answer, ids), steps, rows, usage };
 }
 
 // ---- grounded deterministic tool selection by intent ----
