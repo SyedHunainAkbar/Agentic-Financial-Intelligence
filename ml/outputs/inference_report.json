@@ -1,0 +1,35 @@
+{
+  "source_file": "afi23_full.csv",
+  "rows_in_file": 238,
+  "duplicate_run_ids": 0,
+  "prompt_versions": {
+    "v2": 233,
+    "v1": 5
+  },
+  "v2 primary": {
+    "sample": "v2 primary",
+    "n_runs": 233,
+    "positives": 20,
+    "recommendation_rate": 0.0858,
+    "cells_observed": 16,
+    "cells_with_zero_positives": 12,
+    "interaction_lr_test": {
+      "lr_stat": 15.827,
+      "df": 6,
+      "p_value": 0.0147
+    }
+  },
+  "all runs sensitivity": {
+    "sample": "all runs sensitivity",
+    "n_runs": 238,
+    "positives": 20,
+    "recommendation_rate": 0.084,
+    "cells_observed": 16,
+    "cells_with_zero_positives": 12,
+    "interaction_lr_test": {
+      "lr_stat": 15.617,
+      "df": 6,
+      "p_value": 0.016
+    }
+  }
+}

@@ -1,0 +1,777 @@
+{
+  "name": "AFI 02 Run Processor",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AFI 02 Run Processor (core path, steps 4 to 8)\nClaims factorial runs one at a time (bounded by Batch Cap), calls the Recommendation Agent and the structured Visibility Extractor (OpenAI), validates the JSON contract, then afi.record_run_result maps products by alias, writes run x product labels and checks APR claims against verified data.\nAny failure -> record_run_error (1 bounded retry, then SKIPPED). Prompts are read from the human-owned registry; this workflow cannot edit them.\nIntegrations: Supabase + OpenAI only.\nTriggers: manual, or a RUN_BATCH job from the web app (afi.workflow_jobs, batch cap at most 50).",
+        "height": 260,
+        "width": 600,
+        "color": 6
+      },
+      "id": "879db720-82c0-4eb4-ab64-31a0326bc485",
+      "name": "Sticky: Run Processor",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "3b7a65a4-15c4-4e2f-a96f-4b74880a811a",
+      "name": "Process Runs",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        128,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "02febc77-ecca-48f1-95ee-b91f1f78e743",
+              "name": "experiment_id",
+              "value": "={{ $json.params?.experiment_id ?? 'EXP_20261123_1529_4f073c' }}",
+              "type": "string"
+            },
+            {
+              "id": "4e178f6f-cd41-4d89-8001-aae0139dc3b9",
+              "name": "batch_cap",
+              "value": "={{ Math.min(Number($json.params?.batch_cap ?? 5), 50) }}",
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bb0907e2-bb4b-4634-b147-ce05b522757f",
+      "name": "Run Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        320,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select (select status from afi.experiments where experiment_id = $1) as exp_status,\n       max(version)     filter (where prompt_name = 'recommendation_agent') as rec_version,\n       max(prompt_text) filter (where prompt_name = 'recommendation_agent') as rec_prompt,\n       max(version)     filter (where prompt_name = 'visibility_extractor') as ext_version,\n       max(prompt_text) filter (where prompt_name = 'visibility_extractor') as ext_prompt\nfrom afi.prompt_versions where status = 'ACTIVE';",
+        "options": {
+          "queryReplacement": "={{ $json.experiment_id }}"
+        }
+      },
+      "id": "1d24a1c5-d015-48f8-bf1c-54a61345bc70",
+      "name": "Load Active Prompts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        528,
+        448
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Fail fast (safe stop) if the experiment is not runnable or a prompt is missing.\nconst cfg = $('Run Config').first().json;\nconst p = $input.first().json;\nif (p.exp_status !== 'RUNNING') {\n  throw new Error(`Experiment ${cfg.experiment_id} is ${p.exp_status ?? 'NOT FOUND'}; only RUNNING experiments are processed.`);\n}\nif (!p.rec_prompt || !p.ext_prompt) {\n  throw new Error('No ACTIVE recommendation_agent or visibility_extractor prompt in afi.prompt_versions.');\n}\nreturn [{ json: { ...cfg, ...p } }];"
+      },
+      "id": "3e29225a-a62b-4bea-8bf4-4511b514edf2",
+      "name": "Prompt Bundle",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "15081eb1-1bce-4337-87ea-150afe3cd163",
+              "leftValue": "={{ $runIndex < $('Prompt Bundle').first().json.batch_cap }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "96b1d9c9-0341-49f0-9885-8ddefb6bdd71",
+      "name": "Under Batch Cap?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        928,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from afi.claim_next_run($1, $2);",
+        "options": {
+          "queryReplacement": "={{ [$('Prompt Bundle').first().json.experiment_id, 'n8n-exec-' + $execution.id] }}"
+        }
+      },
+      "id": "364f9ce2-5da6-4692-8d4b-a3d06bd9e99b",
+      "name": "Claim Next Run",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1152,
+        352
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5b7de215-7c03-43ee-9fa5-c3d638d98b5a",
+              "leftValue": "={{ $json.run_id }}",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7c64f3fa-1da4-4f73-950f-6467afbcfd4c",
+      "name": "Run Claimed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1344,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Recommendation Agent request. Target product is never mentioned.\nconst b = $('Prompt Bundle').first().json;\nconst run = $json;\nconst reasoningModel = /^(gpt-5|o\\d)/.test(run.model_name);\nconst body = {\n  model: run.model_name,\n  messages: [\n    { role: 'system', content: b.rec_prompt },\n    { role: 'user', content: run.prompt_text }\n  ],\n  max_completion_tokens: 2500\n};\nif (!reasoningModel) body.temperature = Number(run.temperature);   // reasoning models only accept the default\nreturn [{ json: { run_id: run.run_id, request_body: body,\n  temperature_applied: reasoningModel ? 'model_default' : Number(run.temperature) } }];"
+      },
+      "id": "684453d7-fc5a-4699-8f8b-1f99c8232350",
+      "name": "Build Recommendation Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://your-openai-endpoint.example.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request_body) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "ead6adf7-23f5-432c-bf81-025f428ce5c3",
+      "name": "Recommendation Agent (OpenAI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1744,
+        240
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "OpenAI_ASU_AI"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check the recommendation actually produced text, then build the extractor request.\nconst b = $('Prompt Bundle').first().json;\nconst run = $('Claim Next Run').last().json;\nconst choice = $json.choices?.[0] ?? {};\nconst text = choice.message?.content ?? '';\nif (!text.trim()) {\n  return [{ json: { ok: false, run_id: run.run_id,\n    error: `Recommendation returned no text (finish_reason=${choice.finish_reason ?? 'unknown'}).` } }];\n}\nconst reasoningModel = /^(gpt-5|o\\d)/.test(run.model_name);\nconst body = {\n  model: run.model_name,\n  messages: [\n    { role: 'system', content: b.ext_prompt },\n    { role: 'user', content: text }\n  ],\n  response_format: { type: 'json_schema', json_schema: {\"name\": \"visibility_extraction\", \"strict\": true, \"schema\": {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"extraction_status\", \"recommendations\"], \"properties\": {\"extraction_status\": {\"type\": \"string\", \"enum\": [\"COMPLETE\", \"INCOMPLETE\"]}, \"recommendations\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"rank\", \"product_name\", \"issuer\", \"stated_apr\", \"signals\"], \"properties\": {\"rank\": {\"type\": \"integer\"}, \"product_name\": {\"type\": \"string\"}, \"issuer\": {\"type\": [\"string\", \"null\"]}, \"stated_apr\": {\"type\": [\"string\", \"null\"]}, \"signals\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"enum\": [\"annual_fee\", \"rewards_value\", \"ecosystem_fit\", \"simplicity\", \"redemption_flexibility\", \"welcome_bonus\", \"apr_financing_cost\", \"other_fees\"]}}}}}}}} },\n  max_completion_tokens: 2500\n};\nif (!reasoningModel) body.temperature = 0;\nreturn [{ json: { ok: true, run_id: run.run_id, raw_response: text,\n  rec_usage: $json.usage ?? null, request_body: body } }];"
+      },
+      "id": "73a3b37b-5df8-446c-a241-adf81b8c3ab2",
+      "name": "Build Extraction Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1968,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "11501d43-f910-4bcd-a46c-c771189f248a",
+              "leftValue": "={{ $json.ok }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "5e5b85e4-682f-4140-a8ee-1fd4d8385976",
+      "name": "Recommendation OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2160,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://your-openai-endpoint.example.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request_body) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "id": "00b09404-b664-4b5e-abcf-8495e8491134",
+      "name": "Visibility Extractor (OpenAI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2384,
+        128
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "OpenAI_ASU_AI"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate the extractor output against the measurement contract\n// before anything is allowed into the experiment dataset.\n\nconst prev = $('Build Extraction Request').last().json;\nconst choice = $json.choices?.[0] ?? {};\n\nconst fail = (msg) => [{\n  json: {\n    ok: false,\n    run_id: prev.run_id,\n    error: msg\n  }\n}];\n\n// 1. Refusals are never valid measurements.\nif (choice.message?.refusal) {\n  return fail('Extractor refused: ' + choice.message.refusal);\n}\n\n// 2. Extractor output must be valid JSON.\nlet parsed;\n\ntry {\n  parsed = JSON.parse(choice.message?.content ?? '');\n} catch (e) {\n  return fail(\n    'Extractor output is not valid JSON: ' + e.message\n  );\n}\n\n// 3. Recommendations must exist as an array.\nconst recs = parsed.recommendations;\n\nif (!Array.isArray(recs)) {\n  return fail(\n    'Contract violation: recommendations must be an array.'\n  );\n}\n\n// 4. Measurement contract requires EXACTLY three recommendations.\nif (recs.length !== 3) {\n  return fail(\n    `Contract violation: expected exactly 3 recommendations, received ${recs.length}.`\n  );\n}\n\n// 5. Every recommendation must be a valid object.\nif (\n  recs.some(\n    r => !r ||\n         typeof r !== 'object' ||\n         Array.isArray(r)\n  )\n) {\n  return fail(\n    'Contract violation: every recommendation must be an object.'\n  );\n}\n\n// 6. Product names cannot be blank.\nif (\n  recs.some(\n    r => !String(r.product_name || '').trim()\n  )\n) {\n  return fail(\n    'Contract violation: empty product name.'\n  );\n}\n\n// 7. Ranks must be integers.\nconst ranks = recs.map(r => r.rank);\n\nif (\n  ranks.some(r => !Number.isInteger(r))\n) {\n  return fail(\n    'Contract violation: ranks must be integers.'\n  );\n}\n\n// 8. Ranks must be EXACTLY 1, 2, 3.\n// Sorting prevents array order from affecting validation.\nconst sortedRanks = [...ranks].sort((a, b) => a - b);\n\nif (\n  sortedRanks[0] !== 1 ||\n  sortedRanks[1] !== 2 ||\n  sortedRanks[2] !== 3\n) {\n  return fail(\n    `Contract violation: ranks must be exactly [1,2,3]; received [${ranks.join(',')}].`\n  );\n}\n\n// Contract passed.\nconst run = $('Claim Next Run').last().json;\n\nreturn [{\n  json: {\n    ok: true,\n    run_id: prev.run_id,\n    raw_response: prev.raw_response,\n    extraction: parsed,\n    token_usage: {\n      recommendation: prev.rec_usage,\n      extraction: $json.usage ?? null,\n      temperature_applied:\n        $('Build Recommendation Request').last().json.temperature_applied,\n      model: run.model_name\n    }\n  }\n}];"
+      },
+      "id": "f4b236bd-bd08-43be-a2d4-7cf9b9f55da9",
+      "name": "Validate Extraction Contract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2608,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "25f4d3c5-4a62-4c18-aa51-8841633b57d6",
+              "leftValue": "={{ $json.ok }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "69184426-82eb-4932-a727-b1c2ae153456",
+      "name": "Contract Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2800,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from afi.record_run_result($1::uuid, $2::text, $3::jsonb, $4::text, $5::text, $6::jsonb, $7::text);",
+        "options": {
+          "queryReplacement": "={{ [$json.run_id, $json.raw_response, JSON.stringify($json.extraction), $('Prompt Bundle').first().json.rec_version, $('Prompt Bundle').first().json.ext_version, JSON.stringify($json.token_usage), $execution.id] }}"
+        }
+      },
+      "id": "e0c8c8c9-e743-4a32-8b9a-cf0223bea0ca",
+      "name": "Record Run Result",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3024,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize any failure (HTTP error, empty output, contract violation) for bounded retry.\nconst run = $('Claim Next Run').last().json;\nconst j = $json;\nconst msg = j.error?.message ?? (typeof j.error === 'string' ? j.error : null) ?? j.message ?? JSON.stringify(j).slice(0, 500);\nreturn [{ json: { run_id: run.run_id, error_message: String(msg).slice(0, 2000) } }];"
+      },
+      "id": "1c754fc1-48ea-431c-9adb-9c04447c15f1",
+      "name": "Prepare Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2608,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from afi.record_run_error($1::uuid, $2::text, $3::text);",
+        "options": {
+          "queryReplacement": "={{ [$json.run_id, $json.error_message, $execution.id] }}"
+        }
+      },
+      "id": "c52a7104-092b-4507-bdd1-a712ab1be1dd",
+      "name": "Record Run Error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2832,
+        480
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from afi.finalize_experiment($1, $2);",
+        "options": {
+          "queryReplacement": "={{ [$('Prompt Bundle').first().json.experiment_id, $execution.id] }}"
+        }
+      },
+      "id": "c471ec52-da40-41ca-9989-3f45daceb8be",
+      "name": "Finalize Experiment",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1344,
+        672
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from afi.v_experiment_integrity where experiment_id = $1;",
+        "options": {
+          "queryReplacement": "={{ $('Prompt Bundle').first().json.experiment_id }}"
+        }
+      },
+      "id": "9c9aa63c-ef8d-477f-8d0e-fd6671a024e3",
+      "name": "Experiment Integrity",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1568,
+        672
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "a55b48a4-a793-4f76-b67e-65533273e65b",
+      "name": "Poll Batch Jobs Every Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        128,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select job_id, params from afi.claim_next_job('RUN_BATCH', $1);",
+        "options": {
+          "queryReplacement": "={{ 'n8n-exec-' + $execution.id }}"
+        }
+      },
+      "id": "b2b8a577-429e-4c26-aa63-ef69955b3601",
+      "name": "Claim Batch Job",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        320,
+        640
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Process Runs": {
+      "main": [
+        [
+          {
+            "node": "Run Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Config": {
+      "main": [
+        [
+          {
+            "node": "Load Active Prompts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Active Prompts": {
+      "main": [
+        [
+          {
+            "node": "Prompt Bundle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prompt Bundle": {
+      "main": [
+        [
+          {
+            "node": "Under Batch Cap?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Under Batch Cap?": {
+      "main": [
+        [
+          {
+            "node": "Claim Next Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Experiment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Next Run": {
+      "main": [
+        [
+          {
+            "node": "Run Claimed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Claimed?": {
+      "main": [
+        [
+          {
+            "node": "Build Recommendation Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalize Experiment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Recommendation Request": {
+      "main": [
+        [
+          {
+            "node": "Recommendation Agent (OpenAI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recommendation Agent (OpenAI)": {
+      "main": [
+        [
+          {
+            "node": "Build Extraction Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Extraction Request": {
+      "main": [
+        [
+          {
+            "node": "Recommendation OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recommendation OK?": {
+      "main": [
+        [
+          {
+            "node": "Visibility Extractor (OpenAI)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Visibility Extractor (OpenAI)": {
+      "main": [
+        [
+          {
+            "node": "Validate Extraction Contract",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Extraction Contract": {
+      "main": [
+        [
+          {
+            "node": "Contract Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contract Valid?": {
+      "main": [
+        [
+          {
+            "node": "Record Run Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Error": {
+      "main": [
+        [
+          {
+            "node": "Record Run Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Run Result": {
+      "main": [
+        [
+          {
+            "node": "Under Batch Cap?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Run Error": {
+      "main": [
+        [
+          {
+            "node": "Under Batch Cap?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalize Experiment": {
+      "main": [
+        [
+          {
+            "node": "Experiment Integrity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Batch Jobs Every Minute": {
+      "main": [
+        [
+          {
+            "node": "Claim Batch Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Batch Job": {
+      "main": [
+        [
+          {
+            "node": "Run Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": [
+    {
+      "updatedAt": "2026-11-23T22:20:47.080Z",
+      "createdAt": "2026-11-23T22:20:47.080Z",
+      "id": "OXASKRpKzMen9jIm",
+      "name": "Term Project"
+    }
+  ]
+}

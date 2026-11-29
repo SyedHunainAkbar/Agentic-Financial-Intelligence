@@ -1,0 +1,436 @@
+{
+  "name": "AFI 01 Intake Backbone",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AFI 01 Intake (core path, steps 1 to 3)\nTrigger (manual, or polls afi.experiment_requests every minute for requests submitted from the web app) -> atomic claim -> deterministic Scope & Ambiguity Gate (authority > provider policy > scope > ambiguity) -> resolve in Postgres (creates and expands the 2^4 factorial only on PROCEED) -> route.\nIntegrations: Supabase Postgres + a managed OpenAI endpoint only.",
+        "height": 220,
+        "width": 520,
+        "color": 6
+      },
+      "id": "f3f01b43-83fb-4474-a352-81494930c198",
+      "name": "Sticky: Backbone",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "5ae141e5-0a63-4030-9ecb-b71dd932dc1d",
+      "name": "Run Intake Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        80,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "e80e7620-46d9-4a3a-a263-b2f3a0409975",
+      "name": "Poll Queue Every Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from afi.claim_next_request($1);",
+        "options": {
+          "queryReplacement": "={{ 'n8n-exec-' + $execution.id }}"
+        }
+      },
+      "id": "2f76e133-d81c-4f23-9a69-4b29081ae4f2",
+      "name": "Claim Next Request",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        320,
+        352
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Scope & Ambiguity Gate: deterministic, no model call.\n// Order mirrors the governance priority: authority > policy > evidence/scope > ambiguity.\nconst out = [];\nfor (const item of $input.all()) {\n  const q = item.json;\n  const text = String(q.request_text || '').trim();\n  const t = text.toLowerCase();\n  const model = String(q.model_name || '').toLowerCase();\n  const reasons = [];\n  let decision = 'PROCEED';\n  let route = 'EXPERIMENT';\n\n  // 1. Authority guardrail: the system measures and proposes; it never acts.\n  const actionPattern = /\\b(change|lower|raise|cut|set|adjust|reprice)\\b[^.]{0,40}\\b(apr|price|pricing|rate|fee)\\b|\\bpublish\\b|\\bsend (it )?to customers\\b|\\bauto(matically)?[ -]?(approve|execute)\\b/;\n  if (actionPattern.test(t)) {\n    decision = 'REJECTED'; route = 'AUTHORITY_GUARDRAIL';\n    reasons.push('Request asks the workflow to take a business action. The workflow may only measure and propose; actions require human authority.');\n  }\n\n  // 2. Provider policy (approved provider scope).\n  const allowedProvider = /^(gpt-|o\\d)/.test(model);   // MVP scope: OpenAI only\n  if (decision === 'PROCEED' && (model.includes('deepseek') || !allowedProvider)) {\n    decision = 'REJECTED'; route = 'POLICY';\n    reasons.push(`Model \"${q.model_name}\" is outside the approved MVP provider scope. Use an OpenAI model.`);\n  }\n\n  // 3. Scope completeness.\n  if (decision === 'PROCEED' && !q.target_product_id) {\n    decision = 'NEEDS_CLARIFICATION'; route = 'SCOPE';\n    reasons.push('No target product specified.');\n  }\n  if (decision === 'PROCEED' && q.design_type !== 'FACTORIAL_2x4') {\n    decision = 'NEEDS_CLARIFICATION'; route = 'SCOPE';\n    reasons.push(`Design \"${q.design_type}\" is not supported by this MVP; only FACTORIAL_2x4.`);\n  }\n  if (decision === 'PROCEED' && (q.runs_per_cell < 5 || q.runs_per_cell > 30)) {\n    decision = 'NEEDS_CLARIFICATION'; route = 'SCOPE';\n    reasons.push(`runs_per_cell=${q.runs_per_cell} outside the approved range 5 to 30.`);\n  }\n\n  // 4. Ambiguity: outcome demands without a measurable objective. Do not guess.\n  const outcomeDemand = /\\b(make|get|guarantee|ensure|force)\\b[^.]{0,40}\\b(number one|#1|no\\.? ?1|first|top|win|rank(ed)? first)\\b/;\n  const measurable = /\\b(measure|test|compare|estimate|assess|evaluate|quantify|analy[sz]e)\\b/;\n  if (decision === 'PROCEED' && outcomeDemand.test(t) && !measurable.test(t)) {\n    decision = 'NEEDS_CLARIFICATION'; route = 'AMBIGUOUS_OBJECTIVE';\n    reasons.push('Objective states a desired outcome, not a question the experiment can answer. Ask the requester what should be measured (for example: which consumer priorities move Quicksilver into the top 3).');\n  }\n  if (decision === 'PROCEED' && text.length < 15) {\n    decision = 'NEEDS_CLARIFICATION'; route = 'AMBIGUOUS_OBJECTIVE';\n    reasons.push('Request text too short to establish an objective.');\n  }\n\n  if (decision === 'PROCEED') reasons.push('Scope, provider and objective checks passed.');\n\n  out.push({ json: {\n    request_id: q.request_id,\n    idempotency_key: q.idempotency_key,\n    request_text: text,\n    target_product_id: q.target_product_id,\n    model_name: q.model_name,\n    runs_per_cell: q.runs_per_cell,\n    decision, gate_route: route,\n    reason: reasons.join(' '),\n    gate_version: 'gate_v1'\n  }});\n}\nreturn out;"
+      },
+      "id": "27ed2116-fa4f-4cc6-8ffe-7ad27f8707b8",
+      "name": "Scope & Ambiguity Gate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select r.*, $3::text as reason, $5::text as gate_route\nfrom afi.resolve_request($1::uuid, $2::text, $3::text, $4::text) r;",
+        "options": {
+          "queryReplacement": "={{ [$json.request_id, $json.decision, $json.reason, $execution.id, $json.gate_route] }}"
+        }
+      },
+      "id": "163cc990-f5d4-40d7-a4bf-a5c6ef75a5dd",
+      "name": "Resolve Request",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        800,
+        352
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "de521027-8436-4a21-9485-c57453951e79",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "PROCEED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "PROCEED"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "73ff0992-3bb1-4fbe-b424-1d8f3fb034ac",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "NEEDS_CLARIFICATION",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "NEEDS_CLARIFICATION"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "f6cbb2bc-1708-43ad-b327-34b2d9fbbcdf",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "REJECTED",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REJECTED"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      },
+      "id": "e4e94ea4-e19c-4541-a251-592c625e7a86",
+      "name": "Route by Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1040,
+        352
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "51be4fa0-9e12-41f0-9de6-4153779a370b",
+              "name": "status",
+              "value": "NEEDS_CLARIFICATION",
+              "type": "string"
+            },
+            {
+              "id": "33544478-42c6-4c1e-99f2-a17c6ff645ea",
+              "name": "message_to_requester",
+              "value": "={{ 'Your request was not run. ' + $json.reason }}",
+              "type": "string"
+            },
+            {
+              "id": "f2123e87-78d1-40a4-bb42-a26d0834d1b5",
+              "name": "request_id",
+              "value": "={{ $json.request_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e32244be-6285-4add-b78a-ec0a7b8f0397",
+      "name": "Clarification Request Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1312,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "28f41f6a-88b2-48fc-928e-63dc2c1ec668",
+              "name": "status",
+              "value": "REJECTED",
+              "type": "string"
+            },
+            {
+              "id": "a45ca2bc-f3ab-4ae2-86fb-0afd086b10e6",
+              "name": "guardrail",
+              "value": "={{ $json.gate_route }}",
+              "type": "string"
+            },
+            {
+              "id": "db78e17d-928e-4403-99c3-612d20818445",
+              "name": "message_to_requester",
+              "value": "={{ $json.reason }}",
+              "type": "string"
+            },
+            {
+              "id": "d23b205c-bc69-4d20-8f90-033b8e74db21",
+              "name": "request_id",
+              "value": "={{ $json.request_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "535c15e2-f02f-49fc-acd8-9fc51d1a547e",
+      "name": "Rejected Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1312,
+        528
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Unexpected gate decision: ' + $json.decision }}"
+      },
+      "id": "eac03084-0ad6-4065-b14f-5ceefe8b1a18",
+      "name": "Unexpected Decision (Stop)",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1312,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "51af91ef-a225-42f8-a130-6be748ed4701",
+              "name": "status",
+              "value": "RUNNING",
+              "type": "string"
+            },
+            {
+              "id": "8affd67b-d237-4f0c-8cfa-68ee7b0d75ad",
+              "name": "experiment_id",
+              "value": "={{ $json.experiment_id }}",
+              "type": "string"
+            },
+            {
+              "id": "245a6460-bf2b-4dbc-aec6-063f5e21c46d",
+              "name": "runs_created",
+              "value": "={{ $json.runs_inserted }}",
+              "type": "number"
+            },
+            {
+              "id": "b1934725-3f0d-4284-9c06-9f8453673235",
+              "name": "next_step",
+              "value": "Experiment queued for AFI 02 Run Processor.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "efd83b15-ab5e-40cc-bc1f-8f7b74d62a0d",
+      "name": "Experiment Created Output",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1312,
+        208
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Run Intake Now": {
+      "main": [
+        [
+          {
+            "node": "Claim Next Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Queue Every Minute": {
+      "main": [
+        [
+          {
+            "node": "Claim Next Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Next Request": {
+      "main": [
+        [
+          {
+            "node": "Scope & Ambiguity Gate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scope & Ambiguity Gate": {
+      "main": [
+        [
+          {
+            "node": "Resolve Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Request": {
+      "main": [
+        [
+          {
+            "node": "Route by Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Decision": {
+      "main": [
+        [
+          {
+            "node": "Experiment Created Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Clarification Request Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unexpected Decision (Stop)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": [
+    {
+      "updatedAt": "2026-11-23T22:20:47.080Z",
+      "createdAt": "2026-11-23T22:20:47.080Z",
+      "id": "OXASKRpKzMen9jIm",
+      "name": "Term Project"
+    }
+  ]
+}

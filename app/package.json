@@ -1,0 +1,52 @@
+{
+  "name": "afi-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agentic Financial Intelligence: web interface and read-only MCP endpoint",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/lib/chat.test.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tanstack/react-table": "^8.21.3",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
+    "html-to-image": "^1.11.13",
+    "lucide-react": "^0.469.0",
+    "next": "^15.5.29",
+    "next-themes": "^0.4.6",
+    "pg": "^8.23.1",
+    "radix-ui": "^1.8.1",
+    "react": "^19.1.10",
+    "react-dom": "^19.1.10",
+    "recharts": "^3.11.2",
+    "server-only": "^0.0.1",
+    "sonner": "^1.7.4",
+    "tailwind-merge": "^3.7.1",
+    "tailwindcss": "^4.3.5",
+    "tailwindcss-animate": "^1.0.7"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.29",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  }
+}

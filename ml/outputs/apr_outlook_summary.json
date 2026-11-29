@@ -1,0 +1,19 @@
+{
+  "best_model": "naive",
+  "passthrough": {
+    "beta": 1.029455416793772,
+    "se": 0.30757154339712567,
+    "ci_low": 0.4266262690660074,
+    "ci_high": 1.6322845645215365,
+    "r2": 0.6535057279155743,
+    "n_quarters": 66,
+    "window": "2010-04-01 to 2026-07-01"
+  },
+  "last_observed_quarter": "2026-07-01",
+  "last_industry_apr": 21.19,
+  "last_prime": 7.0,
+  "last_prime_date": "2026-11-23",
+  "h_quarters": 4,
+  "backtest_origins": 24,
+  "quarters_used": 67
+}

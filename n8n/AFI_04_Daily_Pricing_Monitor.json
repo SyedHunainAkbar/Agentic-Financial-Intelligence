@@ -1,0 +1,346 @@
+{
+  "name": "AFI 04 Daily Pricing Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AFI 04 Daily Competitive Pricing Monitor\nStakeholder driven extension after Week 6. Every day (and on demand from the web app) it snapshots the verified rate table for the flat rate cash back group, computes Quicksilver's position (peer median, lowest, rank, gap in bps, day over day change) and raises red flags on a change of state: highest rate provider, gap moved >= 25 bps, gap >= 50 bps materiality threshold, or insufficient evidence.\nDeterministic by design: no model call. Alerts route to Product & Pricing Review with decision authority HUMAN_ONLY; the workflow never reprices.\nIntegration: Supabase Postgres only. Email alerting is a pilot extension (would add a third integration).",
+        "height": 300,
+        "width": 620,
+        "color": 6
+      },
+      "id": "8cac17a5-712f-4881-bd4f-05e933780910",
+      "name": "Sticky: Pricing Monitor",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "5 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "ea8cc0c3-e1f6-4966-866f-d606a4c20e36",
+      "name": "Daily at 7:05",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        360
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "2f0d75e4-9a10-4b74-944d-aebaffcd2b89",
+      "name": "Run Monitor Now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        80,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "b17d098d-6f0c-4f50-95ed-f1a73c624e50",
+      "name": "Poll Monitor Jobs Every Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        80,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select job_id, params from afi.claim_next_job('PRICING_MONITOR', $1);",
+        "options": {
+          "queryReplacement": "={{ 'n8n-exec-' + $execution.id }}"
+        }
+      },
+      "id": "d0285f35-64f3-4dc5-832b-b4276fd07d1f",
+      "name": "Claim Monitor Job",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        300,
+        680
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from afi.run_pricing_monitor('capone_quicksilver', (now() at time zone 'America/Phoenix')::date, $1);",
+        "options": {
+          "queryReplacement": "={{ String($execution.id) }}"
+        }
+      },
+      "id": "2ecb8941-32ce-4da6-aaf1-b2c9471a29ad",
+      "name": "Run Pricing Monitor",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        520,
+        520
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1761ca2b-129c-41bf-b9d4-6095c810acdf",
+              "leftValue": "={{ Number($json.alerts_raised) > 0 || $json.route !== 'MONITOR' }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "540c9759-84a5-4590-95f9-fc39ddf749a5",
+      "name": "Red Flag?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        740,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select alert_id, alert_type, severity, message, owner, decision_authority\nfrom afi.pricing_alerts\nwhere target_product_id = 'capone_quicksilver' and status = 'OPEN'\norder by created_at desc limit 10;",
+        "options": {}
+      },
+      "id": "447ef21c-e087-43ae-8b87-731f211b01ba",
+      "name": "Load Open Alerts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        960,
+        420
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1baea3c-cb73-4b82-918d-3c498fcfdb5d",
+              "name": "status",
+              "value": "ESCALATED_TO_HUMAN",
+              "type": "string"
+            },
+            {
+              "id": "57437d91-f2ec-4e5b-8ca5-f77db4c6df90",
+              "name": "owner",
+              "value": "Product & Pricing Review",
+              "type": "string"
+            },
+            {
+              "id": "15edd04e-a964-4ead-998c-2250c66589a3",
+              "name": "decision_authority",
+              "value": "HUMAN_ONLY",
+              "type": "string"
+            },
+            {
+              "id": "9747bd8b-d7b2-43e4-af81-814aded245a4",
+              "name": "alert",
+              "value": "={{ $json.alert_type + ' (' + $json.severity + '): ' + $json.message }}",
+              "type": "string"
+            },
+            {
+              "id": "e8765d48-6e79-47a9-bf70-08915724e59c",
+              "name": "pricing_action_allowed",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d4392e06-2f02-4284-b00e-7c9386468994",
+      "name": "Red Flag: Route to Product & Pricing Review",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1180,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "057fc777-42e5-490c-8838-58bd2d3e92c9",
+              "name": "status",
+              "value": "MONITORING_CONTINUES",
+              "type": "string"
+            },
+            {
+              "id": "fd36d32e-1b62-42d1-8c8c-660b41ba39ed",
+              "name": "summary",
+              "value": "={{ 'Gap to peer median ' + $json.gap_to_median_bps + ' bps; rank ' + $json.target_rank_low_to_high + ' of ' + (Number($json.peer_count) + 1) + '; no new red flag.' }}",
+              "type": "string"
+            },
+            {
+              "id": "604c96bc-81b4-438b-9f42-19d23947ef6f",
+              "name": "pricing_action_allowed",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "9525fa9d-d640-45e6-993b-d3a8bba61b37",
+      "name": "Monitoring Continues",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        960,
+        640
+      ]
+    }
+  ],
+  "connections": {
+    "Daily at 7:05": {
+      "main": [
+        [
+          {
+            "node": "Run Pricing Monitor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Monitor Now": {
+      "main": [
+        [
+          {
+            "node": "Run Pricing Monitor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Monitor Jobs Every Minute": {
+      "main": [
+        [
+          {
+            "node": "Claim Monitor Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Monitor Job": {
+      "main": [
+        [
+          {
+            "node": "Run Pricing Monitor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Pricing Monitor": {
+      "main": [
+        [
+          {
+            "node": "Red Flag?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Red Flag?": {
+      "main": [
+        [
+          {
+            "node": "Load Open Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Monitoring Continues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Open Alerts": {
+      "main": [
+        [
+          {
+            "node": "Red Flag: Route to Product & Pricing Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

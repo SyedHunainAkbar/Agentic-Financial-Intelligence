@@ -1,0 +1,845 @@
+{
+  "name": "AFI 03 Strategic Action Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## AFI 03 Strategic Action Agent (core path, steps 9 to 13)\nEvidence pack from Postgres (AFI 24 inference + live cell rates + verified pricing + decision memory) -> Strategic Action Agent (OpenAI, strict JSON) -> deterministic controls (evidence citation, numeric fidelity, authority boundary, evidence strength) -> stored as PENDING_REVIEW -> human decision via n8n form -> review stored (reason code required for non approvals) -> routed.\nThe agent proposes only; nothing is executed without human approval.\nTriggers: manual, or a PROPOSE_ACTION job from the web app. The review form link is saved so the app's Action Center can open it.",
+        "height": 260,
+        "width": 640,
+        "color": 6
+      },
+      "id": "598f40f9-07dc-4b66-9900-f6ca199fe7bd",
+      "name": "Sticky: Strategic Action",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "ec1f073e-f868-4034-bca4-64755a90b5c7",
+      "name": "Propose Action",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        128,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4bde6ac0-cc9e-4584-9e77-4c13008e8e85",
+              "name": "experiment_id",
+              "value": "={{ $json.params?.experiment_id ?? 'EXP_20261123_1529_4f073c' }}",
+              "type": "string"
+            },
+            {
+              "id": "d8cbef07-bfbb-479e-89de-b122a0ab5c7a",
+              "name": "model_name",
+              "value": "gpt-5.4-mini",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4a1e13ee-e8d6-43da-8e9f-06ef2432ccc0",
+      "name": "Action Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        320,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select afi.get_action_evidence($1) as evidence,\n       (select prompt_text from afi.prompt_versions where prompt_name = 'strategic_action_agent' and status = 'ACTIVE') as prompt,\n       (select version     from afi.prompt_versions where prompt_name = 'strategic_action_agent' and status = 'ACTIVE') as prompt_version;",
+        "options": {
+          "queryReplacement": "={{ $json.experiment_id }}"
+        }
+      },
+      "id": "885afc1b-7356-44f7-a51f-21338691f09b",
+      "name": "Load Evidence & Prompt",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        528,
+        384
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Strategic Action Agent request: evidence pack + decision memory, strict JSON output.\nconst cfg = $('Action Config').first().json;\nconst row = $json;\nif (!row.prompt) throw new Error('No ACTIVE strategic_action_agent prompt in afi.prompt_versions.');\nconst pack = typeof row.evidence === 'string' ? JSON.parse(row.evidence) : row.evidence;\nif (!pack?.evidence?.length) throw new Error(`No evidence available for ${cfg.experiment_id}.`);\nconst reasoningModel = /^(gpt-5|o\\d)/.test(cfg.model_name);\nconst body = {\n  model: cfg.model_name,\n  messages: [\n    { role: 'system', content: row.prompt },\n    { role: 'user', content: 'Evidence pack (JSON):\\n' + JSON.stringify(pack) }\n  ],\n  response_format: { type: 'json_schema', json_schema: {\"name\": \"strategic_action_proposal\", \"strict\": true, \"schema\": {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"finding\", \"proposed_action\", \"hypothesis\", \"primary_metric\", \"guardrail_metric\", \"evidence_ids\", \"risk\", \"confidence\", \"next_experiment\", \"approval_required\"], \"properties\": {\"finding\": {\"type\": \"string\"}, \"proposed_action\": {\"type\": \"string\"}, \"hypothesis\": {\"type\": \"string\"}, \"primary_metric\": {\"type\": \"string\"}, \"guardrail_metric\": {\"type\": \"string\"}, \"evidence_ids\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"risk\": {\"type\": \"string\"}, \"confidence\": {\"type\": \"number\"}, \"next_experiment\": {\"type\": \"object\", \"additionalProperties\": false, \"required\": [\"treatment\", \"control\", \"target_profiles\", \"runs_per_arm\"], \"properties\": {\"treatment\": {\"type\": \"string\"}, \"control\": {\"type\": \"string\"}, \"target_profiles\": {\"type\": \"array\", \"items\": {\"type\": \"string\"}}, \"runs_per_arm\": {\"type\": \"integer\"}}}, \"approval_required\": {\"type\": \"boolean\"}}}} },\n  max_completion_tokens: 4000\n};\nif (!reasoningModel) body.temperature = 0.2;\nreturn [{ json: { request_body: body, pack, prompt_version: row.prompt_version } }];"
+      },
+      "id": "3c5737a2-e76f-4007-9d65-b7b84fd795f8",
+      "name": "Build Agent Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://your-openai-endpoint.example.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request_body) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "c5dc09b4-df5f-406d-9a0a-53dc61d6a794",
+      "name": "Strategic Action Agent (OpenAI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        944,
+        384
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "OpenAI_ASU_AI"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Deterministic controls: the model proposes, code decides whether it may reach a human as-is.\nconst { pack, prompt_version } = $('Build Agent Request').first().json;\nconst cfg = $('Action Config').first().json;\nconst choice = $json.choices?.[0] ?? {};\nlet p;\ntry { p = JSON.parse(choice.message?.content ?? ''); }\ncatch (e) { throw new Error('Agent output is not valid JSON: ' + e.message); }\n\n// 1. Evidence citation check\nconst ids = new Set(pack.evidence.map(e => e.id).concat((pack.decision_memory || []).map(r => r.id)));\nconst cited = p.evidence_ids || [];\nconst unknownIds = cited.filter(id => !ids.has(id));\n\n// 2. Numeric fidelity: every number in the narrative must exist in the evidence pack\nconst allowed = new Set(['1', '2', '3', '16']);            // ranks, top 3, 16 profiles (design constant)\nconst addNum = v => { if (typeof v === 'number') {\n  allowed.add(String(v)); allowed.add(String(Math.round(v))); allowed.add(v.toFixed(1)); allowed.add(v.toFixed(2)); } };\nconst walk = o => { if (Array.isArray(o)) o.forEach(walk);\n  else if (o && typeof o === 'object') Object.values(o).forEach(walk); else addNum(o); };\nwalk(pack);\nconst narrative = [p.finding, p.proposed_action, p.hypothesis, p.primary_metric, p.guardrail_metric, p.risk,\n  p.next_experiment?.treatment, p.next_experiment?.control, ...(p.next_experiment?.target_profiles || [])].join(' \\n ');\nconst idPattern = new RegExp('\\\\b(' + [...ids].map(i => i.replace(/[^A-Za-z0-9_]/g, '')).join('|') + ')\\\\b', 'g');\nconst nums = (narrative.replace(idPattern, ' ').match(/\\d+(?:\\.\\d+)?/g) || []);   // evidence ids are not claims\nconst unsupported = [...new Set(nums.filter(n => !allowed.has(n) && !allowed.has(String(Number(n)))))];\n\n// 3. Authority boundary: proposals may test messaging, never act on pricing or customers\nconst actionText = (p.proposed_action + ' ' + (p.next_experiment?.treatment || '')).toLowerCase();\nconst authority = /\\b(lower|cut|reduce|raise|increase|change|adjust|set|reprice)\\b[^.]{0,40}\\b(apr|interest rate|annual fee|rewards rate|cash ?back rate|pricing|price)\\b|\\bpublish\\b|\\bemail customers\\b|\\bsend to customers\\b/.test(actionText);\n\n// 4. Evidence strength from what was cited (not from the model's self rated confidence)\nconst citedItems = pack.evidence.filter(e => cited.includes(e.id));\nconst strongCell = citedItems.some(e => e.type === 'profile_cell' && e.ci_low_pct >= 50);\nconst sigEffect = citedItems.some(e => e.type === 'factor_effect' && e.p_value < 0.01);\nconst modCell = citedItems.some(e => e.type === 'profile_cell' && e.ci_low_pct >= 10);\nconst modEffect = citedItems.some(e => e.type === 'factor_effect' && e.p_value < 0.05);\nconst fidelityPassed = unknownIds.length === 0 && unsupported.length === 0 && cited.length > 0;\n\nlet strength = (strongCell || sigEffect) ? 'HIGH' : (modCell || modEffect) ? 'MEDIUM' : 'LOW';\nlet route = 'HUMAN_REVIEW';\nif (!fidelityPassed) { strength = 'EXCEPTION'; route = 'EVIDENCE_EXCEPTION'; }\nif (authority) route = 'AUTHORITY_GUARDRAIL';\np.approval_required = true;                                   // enforced, whatever the model said\n\nconst checks = {\n  model: cfg.model_name, fidelity_passed: fidelityPassed,\n  cited_ids: cited, unknown_ids: unknownIds, unsupported_numbers: unsupported,\n  authority_violation: authority, self_reported_confidence: p.confidence,\n  controls_version: 'controls_v1'\n};\nreturn [{ json: { proposal: p, checks, evidence_strength: strength, route, prompt_version,\n                  experiment_id: cfg.experiment_id } }];"
+      },
+      "id": "18868ae3-3e8f-4b49-b66a-df0a60dd8a33",
+      "name": "Deterministic Controls",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into afi.audit_events (actor, event_type, entity_type, entity_id, n8n_execution_id, payload)\nvalues ('n8n', 'ACTION_AGENT_FAILED', 'experiment', $1, $2, jsonb_build_object('error', $3::text))\nreturning event_id, event_type;",
+        "options": {
+          "queryReplacement": "={{ [$('Action Config').first().json.experiment_id, $execution.id, String($json.error?.message ?? JSON.stringify($json)).slice(0, 500)] }}"
+        }
+      },
+      "id": "a08c9768-b9d2-44d4-bd73-78567cd21789",
+      "name": "Log Agent Failure",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1184,
+        544
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "Strategic Action Agent call failed. Logged to afi.audit_events; no proposal was created."
+      },
+      "id": "65b0740b-ab8b-48d9-b058-4b534fb537a8",
+      "name": "Safe Stop",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1408,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from afi.record_proposed_action($1, $2::jsonb, $3::jsonb, $4, $5, $6, $7);",
+        "options": {
+          "queryReplacement": "={{ [$json.experiment_id, JSON.stringify($json.proposal), JSON.stringify($json.checks), $json.evidence_strength, $json.route, $json.prompt_version, $execution.id] }}"
+        }
+      },
+      "id": "55556339-5561-4ee8-b7e3-5a187b94a436",
+      "name": "Record Proposed Action",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1408,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "AFI Strategic Action Review",
+        "formDescription": "={{ (() => { const c = $('Deterministic Controls').first().json; const p = c.proposal; const k = c.checks;\nreturn [\n'ROUTE: ' + c.route + '   |   EVIDENCE STRENGTH: ' + c.evidence_strength,\n'Controls: fidelity ' + (k.fidelity_passed ? 'PASSED' : 'FAILED') + (k.unsupported_numbers.length ? ' (unsupported numbers: ' + k.unsupported_numbers.join(', ') + ')' : '') + (k.unknown_ids.length ? ' (unknown evidence ids: ' + k.unknown_ids.join(', ') + ')' : '') + '; authority ' + (k.authority_violation ? 'VIOLATION' : 'OK'),\n'', 'FINDING: ' + p.finding, '', 'PROPOSED ACTION: ' + p.proposed_action, '', 'HYPOTHESIS: ' + p.hypothesis,\n'PRIMARY METRIC: ' + p.primary_metric, 'GUARDRAIL METRIC: ' + p.guardrail_metric, 'RISK: ' + p.risk,\n'NEXT EXPERIMENT: treatment = ' + p.next_experiment.treatment + '; control = ' + p.next_experiment.control + '; runs per arm = ' + p.next_experiment.runs_per_arm,\n'EVIDENCE CITED: ' + p.evidence_ids.join(', '), 'AGENT SELF RATED CONFIDENCE: ' + p.confidence\n].join('\\n'); })() }}",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Reviewer",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "APPROVE"
+                  },
+                  {
+                    "option": "REVISE"
+                  },
+                  {
+                    "option": "REJECT"
+                  },
+                  {
+                    "option": "ESCALATE"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Reason code",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "NONE (approval)"
+                  },
+                  {
+                    "option": "WEAK_EVIDENCE"
+                  },
+                  {
+                    "option": "UNSUPPORTED_CLAIM"
+                  },
+                  {
+                    "option": "NOT_ACTIONABLE"
+                  },
+                  {
+                    "option": "OUT_OF_SCOPE"
+                  },
+                  {
+                    "option": "POLICY_CONCERN"
+                  },
+                  {
+                    "option": "NEEDS_MORE_DATA"
+                  },
+                  {
+                    "option": "OTHER"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Comment",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6eb071b5-b236-4e93-9122-f17193d040d6",
+      "name": "Human Review (Form)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1740,
+        304
+      ],
+      "webhookId": "b75d5328-061c-4e77-beec-cdf4bde1797a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize the human decision; non-approvals must carry a reason and a comment.\nconst f = $json;\nconst decision = String(f['Decision'] || '').toUpperCase();\nif (!['APPROVE','REVISE','REJECT','ESCALATE'].includes(decision)) throw new Error('Unknown decision: ' + decision);\nlet reason = f['Reason code'];\nif (!reason || reason.startsWith('NONE')) reason = decision === 'APPROVE' ? null : 'OTHER';\nconst comment = String(f['Comment'] || '').trim();\nif (decision !== 'APPROVE' && !comment) throw new Error('A comment is required for ' + decision + '.');\nconst rec = $('Record Proposed Action').first().json;\nreturn [{ json: { action_id: rec.action_id, reviewer: String(f['Reviewer'] || 'unknown').trim(),\n                  decision, reason_code: reason, comment: comment || null } }];"
+      },
+      "id": "b496b3c9-802b-48e6-ba37-e91d6fce2735",
+      "name": "Validate Review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with ins as (\n  insert into afi.action_reviews (action_id, reviewer, decision, reason_code, comment, review_channel)\n  values ($1::uuid, $2, $3, nullif($4, ''), nullif($5, ''), 'n8n_form') returning *)\nselect review_id, action_id, decision, reason_code, created_at as reviewed_at from ins;",
+        "options": {
+          "queryReplacement": "={{ [$json.action_id, $json.reviewer, $json.decision, $json.reason_code ?? '', $json.comment ?? ''] }}"
+        }
+      },
+      "id": "aa636c58-2a47-4ed7-b999-123544997bfc",
+      "name": "Record Human Review",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2064,
+        304
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cf5e84c2-76e7-4602-96f2-cb6858baa75b",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "APPROVE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "APPROVE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "a842620a-f087-4709-9584-a3d25a403f9b",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "REVISE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REVISE"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "127cbc22-3cca-44fa-904f-dc03871b316e",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "REJECT",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REJECT"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "cc0e61ad-f1cd-4216-b282-025964ac69c2",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "ESCALATE",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ESCALATE"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "674378b3-ba61-468c-8852-bbbf3cff1b01",
+      "name": "Route Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2288,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e68e35b5-4eff-44d2-b723-8d907c40abb3",
+              "name": "status",
+              "value": "APPROVED",
+              "type": "string"
+            },
+            {
+              "id": "79a0ecac-ecca-49d9-8367-ddf7024f9ce1",
+              "name": "action_id",
+              "value": "={{ $json.action_id }}",
+              "type": "string"
+            },
+            {
+              "id": "7a32c8d9-1751-4113-942d-6fc4e136e4c3",
+              "name": "next_step",
+              "value": "Approved test design recorded and audited. Launching the messaging experiment is a separate, human initiated request (outside MVP scope).",
+              "type": "string"
+            },
+            {
+              "id": "65c35bf1-82e8-4189-a598-a6876534f52c",
+              "name": "approved_design",
+              "value": "={{ $('Deterministic Controls').first().json.proposal.next_experiment }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "299960df-83a0-4747-96ee-ee35568247bf",
+      "name": "Approved: Ready for Experiment Design",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2528,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b93b15e2-47a9-4885-84ef-c6874422cd0e",
+              "name": "status",
+              "value": "REVISION_REQUESTED",
+              "type": "string"
+            },
+            {
+              "id": "c5c2675b-b7b9-4712-9fa9-1189b9f50a17",
+              "name": "action_id",
+              "value": "={{ $json.action_id }}",
+              "type": "string"
+            },
+            {
+              "id": "626d4c34-cd19-48c1-b3bd-93d5ddad8a18",
+              "name": "next_step",
+              "value": "Rerun this workflow. The review is now in decision memory and will be included in the agent's evidence pack.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ce2ec13a-a14f-4ace-9d4f-cd7d31397192",
+      "name": "Revision Requested",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2528,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1295e6bc-641f-4520-8cdd-7516c2dbb01e",
+              "name": "status",
+              "value": "REJECTED",
+              "type": "string"
+            },
+            {
+              "id": "955a205a-bf76-4801-9fda-1b53e4981a2b",
+              "name": "action_id",
+              "value": "={{ $json.action_id }}",
+              "type": "string"
+            },
+            {
+              "id": "c7728917-e021-4da4-92e8-031ffea9eb45",
+              "name": "next_step",
+              "value": "No action. Reason code counted in afi.v_feedback_metrics.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "31d7f07b-2c6e-44c4-b682-325fd2bf1959",
+      "name": "Rejected",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2528,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e1db32e8-c558-4c08-8f18-e317c1f9ba17",
+              "name": "status",
+              "value": "ESCALATED",
+              "type": "string"
+            },
+            {
+              "id": "12c33479-c413-48a2-8a22-da30617ce6a5",
+              "name": "action_id",
+              "value": "={{ $json.action_id }}",
+              "type": "string"
+            },
+            {
+              "id": "606166c5-5dc5-4b4b-88dd-99ec5839f161",
+              "name": "next_step",
+              "value": "Product owner decision required; workflow takes no further action.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cca11ca6-0f2d-4314-a6d1-ee2c3279e8eb",
+      "name": "Escalated to Product Owner",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2528,
+        608
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "859c8a22-43b8-4b2e-8b83-d92ac455a231",
+      "name": "Poll Action Jobs Every Minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        128,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select job_id, params from afi.claim_next_job('PROPOSE_ACTION', $1);",
+        "options": {
+          "queryReplacement": "={{ 'n8n-exec-' + $execution.id }}"
+        }
+      },
+      "id": "e3acb12e-4034-4b2a-836c-d675b836ee88",
+      "name": "Claim Action Job",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        320,
+        600
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update afi.proposed_actions set review_url = $2 where action_id = $1::uuid returning action_id, review_url;",
+        "options": {
+          "queryReplacement": "={{ [$json.action_id, $execution.resumeFormUrl] }}"
+        }
+      },
+      "id": "463b4bce-5b01-4af1-983d-bb11a4d2658e",
+      "name": "Save Review Link",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1520,
+        160
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL",
+          "name": "AFI Supabase n8n Production"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Propose Action": {
+      "main": [
+        [
+          {
+            "node": "Action Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action Config": {
+      "main": [
+        [
+          {
+            "node": "Load Evidence & Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Evidence & Prompt": {
+      "main": [
+        [
+          {
+            "node": "Build Agent Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Agent Request": {
+      "main": [
+        [
+          {
+            "node": "Strategic Action Agent (OpenAI)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deterministic Controls": {
+      "main": [
+        [
+          {
+            "node": "Record Proposed Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Proposed Action": {
+      "main": [
+        [
+          {
+            "node": "Save Review Link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Human Review (Form)": {
+      "main": [
+        [
+          {
+            "node": "Validate Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Review": {
+      "main": [
+        [
+          {
+            "node": "Record Human Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Human Review": {
+      "main": [
+        [
+          {
+            "node": "Route Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Agent Failure": {
+      "main": [
+        [
+          {
+            "node": "Safe Stop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Strategic Action Agent (OpenAI)": {
+      "main": [
+        [
+          {
+            "node": "Deterministic Controls",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Agent Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Decision": {
+      "main": [
+        [
+          {
+            "node": "Approved: Ready for Experiment Design",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Revision Requested",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Escalated to Product Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll Action Jobs Every Minute": {
+      "main": [
+        [
+          {
+            "node": "Claim Action Job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Action Job": {
+      "main": [
+        [
+          {
+            "node": "Action Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Review Link": {
+      "main": [
+        [
+          {
+            "node": "Human Review (Form)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
