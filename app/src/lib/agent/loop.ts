@@ -69,9 +69,11 @@ function extractCitations(text: string, knownIds: string[] = []): string[] {
 // Message content can arrive as a string or as an array of text parts.
 function textOf(msg: ChatMessage | undefined): string {
   const c = (msg as any)?.content;
-  if (typeof c === "string") return c;
-  if (Array.isArray(c)) return c.map((p: any) => (typeof p === "string" ? p : p?.text ?? "")).join("");
-  return "";
+  let t = "";
+  if (typeof c === "string") t = c;
+  else if (Array.isArray(c)) t = c.map((p: any) => (typeof p === "string" ? p : p?.text ?? "")).join("");
+  // The chat renders plain text, so strip markdown emphasis the model may add.
+  return t.replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1");
 }
 
 // ---- AI agent loop ----
