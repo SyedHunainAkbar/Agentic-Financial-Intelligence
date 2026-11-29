@@ -131,7 +131,7 @@ export async function groundedAnswer(intent: LibraryIntent, target: string): Pro
     case "what_if_rate": {
       const rank = val(rows, "O2");
       answer =
-        `If the Fed moves, ${label}'s rank barely changes: ${rank ? `rank ${rank} under Hold, Cut and Hike [O2]` : "the outlook needs a verified rate [O1]"}. ` +
+        `If the Fed moves, ${label}'s position does not change: ${rank ? `it stays ${rank} by APR (1 = highest rate in the group) under Hold, Cut and Hike [O2]` : "the outlook needs a verified rate [O1]"}. ` +
         `A Fed cut or hike passes through to card APR about one for one, so only the margin shifts [O3].\nDetail: ${val(rows, "O3") || val(rows, "O1")}. ${AUTHORITY}`;
       citations = cite("O2", "O3", "O1", "O4");
       break;

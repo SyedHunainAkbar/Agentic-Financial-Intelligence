@@ -52,7 +52,7 @@ async function peerVisibility(target: string): Promise<ToolResult> {
   const self = peers[idx];
   const leader = peers[0];
   const rows: ToolRow[] = [];
-  if (self) rows.push(row("V1", `${self.issuer} ${self.product_name} recommendation rate`, `${self.recommended} of ${self.runs} runs (${pct1(self.rate_pct)}), 95% CI ${pct1(self.ci_low_pct)}-${pct1(self.ci_high_pct)}`, `Rank ${idx + 1} of ${peers.length}; evidence ${self.evidence}.`));
+  if (self) rows.push(row("V1", `${self.issuer} ${self.product_name} recommendation rate`, `${self.recommended} of ${self.runs} runs (${pct1(self.rate_pct)}), 95% CI ${pct1(self.ci_low_pct)}-${pct1(self.ci_high_pct)}`, `Rank ${idx + 1} of ${peers.length}; evidence ${self.evidence} (sufficiency rule: 20 or more recommendations).`));
   if (leader) rows.push(row("V2", "Category leader", `${leader.issuer} ${leader.product_name} at ${pct1(leader.rate_pct)}`, `${leader.recommended} of ${leader.runs} runs.`));
   rows.push(row("V3", "Peer group size", `${peers.length} products measured`, `Across ${self?.runs ?? peers[0]?.runs ?? 0} randomized runs each.`));
   // Concentration (HHI) over recommendation share.
@@ -97,12 +97,12 @@ async function aprScenarios(target: string): Promise<ToolResult> {
   const rows: ToolRow[] = [];
   if (o.hasRate && o.target) {
     rows.push(row("O1", "Margin over prime", `${o.target.margin.toFixed(2)} pp`, `APR ${o.target.apr_min.toFixed(2)}% minus prime ${o.primeNow ? o.primeNow.value.toFixed(2) : "n/a"}%.`));
-    if (o.overallRank) rows.push(row("O2", "Rank under every FOMC scenario", `${o.overallRank.rank} of ${o.overallRank.n}`, "Hold, Cut 25 and Hike 25 give the same rank; every card shifts one for one."));
+    if (o.overallRank) rows.push(row("O2", "APR rank under every FOMC scenario (1 = highest APR)", `${o.overallRank.rank} of ${o.overallRank.n}`, "Rank by minimum APR, where 1 is the highest rate in the group. Hold, Cut 25 and Hike 25 give the same rank; every card shifts one for one."));
     if (o.nextQuarter) rows.push(row("O4", "Next-quarter industry APR forecast", `${o.nextQuarter.point.toFixed(2)}%`, `80% band ${o.nextQuarter.lo80.toFixed(2)}-${o.nextQuarter.hi80.toFixed(2)}%. Industry average, not an issuer decision.`));
   } else {
     rows.push(row("O1", "APR outlook", "No verified rate for this product", "The outlook needs a verified minimum APR."));
   }
-  return { tool: "get_apr_scenarios", args: { target }, rows, rowCount: rows.length, summary: o.hasRate ? `rank ${o.overallRank?.rank ?? "n/a"} across scenarios` : "no verified rate." };
+  return { tool: "get_apr_scenarios", args: { target }, rows, rowCount: rows.length, summary: o.hasRate ? `APR rank ${o.overallRank?.rank ?? "n/a"} (1 = highest) across scenarios` : "no verified rate." };
 }
 
 async function ratePassthrough(target: string): Promise<ToolResult> {

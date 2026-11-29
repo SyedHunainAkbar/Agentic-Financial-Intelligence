@@ -20,8 +20,9 @@ export function validate(answer: string, citations: string[], pack: ValidatableP
   const valid = citations.filter((c) => pack.byId[c] !== undefined);
   const packNumbers = new Set<number>();
   for (const it of pack.items) for (const n of it.numbers) packNumbers.add(n);
-  // Allow small structural integers the templates use (bullet counts, etc.).
-  const ignore = new Set([0, 1, 2, 3]);
+  // Allow small structural integers the templates use (bullet counts, etc.)
+  // and the published method constant: the sufficiency rule of 20 recommendations.
+  const ignore = new Set([0, 1, 2, 3, 20]);
   const answerNumbers = (answer.match(/-?\d+(?:\.\d+)?/g) ?? []).map((s) => Math.abs(Number(s)));
   const unsupported = answerNumbers.filter((n) => !ignore.has(n) && !packNumbers.has(n) && !hasApprox(packNumbers, n));
   return { citations: valid, numeric_check: unsupported.length === 0, unsupported: [...new Set(unsupported)] };
