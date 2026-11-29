@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { getBriefing, getPeerVisibility, getEvidence } from "@/lib/queries";
 import { resolvePageTarget } from "@/lib/page-target";
 import { dataAsOfNow } from "@/lib/meta";
+import { formatTimestamp } from "@/lib/format";
 import { safe } from "@/components/Setup";
 import { ErrorState } from "@/components/States";
 import { PageHeader } from "@/components/PageHeader";
@@ -81,16 +82,25 @@ export default async function BriefingPage({ searchParams }: { searchParams: Pro
       suffix: "%",
       context: brief.best ? `95% CI ${pct1(brief.best.ci_low_pct)}–${pct1(brief.best.ci_high_pct)}` : "No profile data",
     },
-    {
-      label: "Gap to peer median",
-      value: brief.gapBps ?? 0,
-      decimals: 0,
-      prefix: (brief.gapBps ?? 0) >= 0 ? "+" : "",
-      suffix: " bps",
-      context: brief.aprMin ? `Minimum APR ${brief.aprMin.toFixed(2)}%` : "Monitor not run",
-      chip: brief.isHighest ? { text: "highest in group", tone: "bad" } : undefined,
-      flag: brief.isHighest,
-    },
+    brief.aprMin === null
+      ? {
+          label: "Gap to peer median",
+          value: 0,
+          decimals: 0,
+          valueText: "Rate not verified",
+          context: "No verified rate on file for this card",
+          chip: { text: "Not in the verified rate table", tone: "neutral" },
+        }
+      : {
+          label: "Gap to peer median",
+          value: brief.gapBps ?? 0,
+          decimals: 0,
+          prefix: (brief.gapBps ?? 0) >= 0 ? "+" : "",
+          suffix: " bps",
+          context: `Minimum APR ${brief.aprMin.toFixed(2)}%`,
+          chip: brief.isHighest ? { text: "highest in group", tone: "bad" } : undefined,
+          flag: brief.isHighest,
+        },
     {
       label: "Cost per experiment",
       value: brief.costPerExperiment,
@@ -241,7 +251,7 @@ export default async function BriefingPage({ searchParams }: { searchParams: Pro
             Last monitor <span className="font-mono tabnum text-foreground/80">{brief.lastMonitorRun ?? "n/a"}</span>
           </span>
           <span className="text-muted-foreground">
-            Last alert email <span className="font-mono tabnum text-foreground/80">{brief.lastAlertEmail ? new Date(brief.lastAlertEmail).toLocaleString() : "none"}</span>
+            Last alert email <span className="font-mono tabnum text-foreground/80">{brief.lastAlertEmail ? formatTimestamp(brief.lastAlertEmail) : "none"}</span>
           </span>
           <span className="text-muted-foreground">
             Next FOMC <span className="font-mono tabnum text-foreground/80">{brief.nextFomc ?? "n/a"}</span>

@@ -14,6 +14,9 @@ export type HeadlineKpi = {
   chip?: { text: string; tone: "good" | "bad" | "neutral" };
   spark?: number[];
   flag?: boolean;
+  // When set, the tile shows this text instead of a counted number. Used when
+  // there is no value to display, e.g. a card with no verified rate.
+  valueText?: string;
 };
 
 export function BriefingKpis({ items }: { items: HeadlineKpi[] }) {
@@ -23,11 +26,15 @@ export function BriefingKpis({ items }: { items: HeadlineKpi[] }) {
         <Card key={k.label} className={cn("gap-0 p-4", k.flag && "border-t border-t-destructive")}>
           <div className="eyebrow">{k.label}</div>
           <div className="mt-2 flex flex-wrap items-baseline gap-2">
-            <span className="font-mono text-[28px] leading-none font-semibold tabnum">
-              {k.prefix}
-              <CountUp value={k.value} decimals={k.decimals} />
-              {k.suffix}
-            </span>
+            {k.valueText ? (
+              <span className="text-[20px] leading-none font-semibold text-muted-foreground">{k.valueText}</span>
+            ) : (
+              <span className="font-mono text-[28px] leading-none font-semibold tabnum">
+                {k.prefix}
+                <CountUp value={k.value} decimals={k.decimals} />
+                {k.suffix}
+              </span>
+            )}
             {k.chip && (
               <span
                 className={cn(

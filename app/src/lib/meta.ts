@@ -1,13 +1,16 @@
 import "server-only";
 import { getIntegrity } from "./queries";
 import { PRIMARY_EXPERIMENT } from "./db";
+import { formatTimestamp } from "./format";
 import type { FooterMeta } from "@/components/shell/FooterBar";
 
 // Footer status bar metadata. Reads the primary experiment integrity row for
 // model and experiment id; degrades gracefully if the database is unreachable.
-// Shared "data as of" timestamp (UTC, minute precision) for header and footer.
+// Shared "data as of" timestamp (America/Phoenix, minute precision) for header
+// and footer, so it matches every other user-facing timestamp. Raw ISO "Z"
+// times live only in /api/health.
 export function dataAsOfNow(): string {
-  return new Date().toISOString().slice(0, 16).replace("T", " ") + "Z";
+  return formatTimestamp(new Date());
 }
 
 export async function getFooterMeta(): Promise<FooterMeta> {

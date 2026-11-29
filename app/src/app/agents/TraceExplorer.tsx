@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { formatTimestamp } from "@/lib/format";
 
 type RunOpt = { run_id: string; cell_id: number; status: string; rec_prompt_version: string | null };
 type PropOpt = { action_id: string; created_at: string; status: string; evidence_strength: string };
@@ -129,7 +130,7 @@ export function TraceExplorer({ runs, proposals }: { runs: RunOpt[]; proposals: 
             ))}
             {proposals.map((p) => (
               <SelectItem key={p.action_id} value={`prop:${p.action_id}`}>
-                Proposal · {p.status.replaceAll("_", " ")} · {p.created_at}
+                Proposal · {p.status.replaceAll("_", " ")} · {formatTimestamp(p.created_at)}
               </SelectItem>
             ))}
           </SelectContent>

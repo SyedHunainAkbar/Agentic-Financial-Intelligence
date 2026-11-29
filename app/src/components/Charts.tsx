@@ -21,7 +21,7 @@ import {
   YAxis,
   ZAxis,
 } from "recharts";
-import { profileLabel } from "@/lib/labels";
+import { profileLabel, profileLabelShort } from "@/lib/labels";
 import { ChartSkeleton } from "@/components/ChartSkeleton";
 
 const TARGET = "var(--color-chart-target)";
@@ -56,22 +56,25 @@ export function CellChart({ cells, highlight }: { cells: CellRow[]; highlight?: 
     .sort((a, b) => b.rate_pct - a.rate_pct || a.ci_high_pct - b.ci_high_pct)
     .map((c) => {
       const id = Number(c.id.slice(1));
-      return { ...c, label: profileLabel(id), errHigh: Math.max(0, c.ci_high_pct - c.rate_pct) };
+      return { ...c, label: profileLabelShort(id), fullLabel: profileLabel(id), errHigh: Math.max(0, c.ci_high_pct - c.rate_pct) };
     });
   const top = highlight ?? rows[0]?.id;
-  const height = Math.max(320, rows.length * 26);
+  // At least 28px per row so 16 short labels never overlap.
+  const height = Math.max(320, rows.length * 28);
   if (!mounted) return <ChartSkeleton height={height} bars={Math.min(rows.length, 16)} />;
 
-  return (
+  // 180px fixed label column plus room for bars; on a 390px phone the wrapper
+  // scrolls horizontally rather than crushing the axis.
+  const chart = (
     <ResponsiveContainer width="100%" height={height}>
       <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 24, bottom: 4, left: 8 }}>
         <CartesianGrid horizontal={false} stroke={GRID} />
         <XAxis type="number" domain={[0, 100]} ticks={[0, 20, 40, 60, 80, 100]} tickFormatter={(v) => `${v}%`} tick={{ fontSize: 11, fill: MUTED }} stroke={GRID} />
-        <YAxis type="category" dataKey="label" width={210} tick={{ fontSize: 10, fill: MUTED }} stroke={GRID} interval={0} />
+        <YAxis type="category" dataKey="label" width={180} tick={{ fontSize: 11, fill: MUTED }} stroke={GRID} interval={0} />
         <Tooltip
           cursor={{ fill: "var(--color-accent)", opacity: 0.4 }}
           contentStyle={tooltipStyle}
-          formatter={(_v, _n, p: any) => [`${p.payload.recommended}/${p.payload.runs} (${pct1(p.payload.rate_pct)}) · 95% CI ${pct1(p.payload.ci_low_pct)}-${pct1(p.payload.ci_high_pct)}`, p.payload.label]}
+          formatter={(_v, _n, p: any) => [`${p.payload.recommended}/${p.payload.runs} (${pct1(p.payload.rate_pct)}) · 95% CI ${pct1(p.payload.ci_low_pct)}-${pct1(p.payload.ci_high_pct)}`, p.payload.fullLabel]}
           labelFormatter={() => ""}
         />
         <Bar dataKey="rate_pct" radius={[0, 3, 3, 0]} barSize={12}>
@@ -82,6 +85,12 @@ export function CellChart({ cells, highlight }: { cells: CellRow[]; highlight?: 
         </Bar>
       </BarChart>
     </ResponsiveContainer>
+  );
+
+  return (
+    <div className="overflow-x-auto">
+      <div className="min-w-[360px]">{chart}</div>
+    </div>
   );
 }
 

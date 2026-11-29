@@ -2,6 +2,7 @@
 import { DataTable, type DataColumn } from "@/components/DataTable";
 import { Badge } from "@/components/ui/badge";
 import { Check, X } from "lucide-react";
+import { formatTimestamp } from "@/lib/format";
 
 const yesNo = (v: boolean) =>
   v ? (
@@ -93,7 +94,7 @@ export function UnmappedTable({ data }: { data: any[] }) {
 export function AuditTable({ data }: { data: any[] }) {
   const cols: DataColumn<any>[] = [
     { accessorKey: "event_id", header: "#", meta: { numeric: true }, cell: ({ row }) => <span className="font-mono text-xs">{row.original.event_id}</span> },
-    { accessorKey: "occurred_at", header: "When", cell: ({ row }) => new Date(row.original.occurred_at).toLocaleString() },
+    { accessorKey: "occurred_at", header: "When", cell: ({ row }) => formatTimestamp(row.original.occurred_at) },
     { accessorKey: "actor", header: "Actor" },
     { accessorKey: "event_type", header: "Event", cell: ({ row }) => <Badge variant="secondary">{row.original.event_type}</Badge> },
     {

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getActions, getEvidence, DEFAULT_TARGET } from "@/lib/queries";
 import { PRIMARY_EXPERIMENT } from "@/lib/db";
 import { tabTitle } from "@/lib/page-target";
+import { formatTimestamp } from "@/lib/format";
 import JobButton from "@/components/JobButton";
 import { safe } from "@/components/Setup";
 import { ErrorState } from "@/components/States";
@@ -47,24 +48,27 @@ const statusVariant: Record<string, "default" | "secondary" | "destructive" | "o
   ESCALATED: "destructive",
 };
 
-function ControlRow({ ok, label, detail }: { ok: boolean; label: string; detail?: React.ReactNode }) {
+function ControlRow({ ok, label, detail, note }: { ok: boolean; label: string; detail?: React.ReactNode; note?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-2 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="flex items-center gap-2">
-        {detail}
-        {ok ? (
-          <Badge className="gap-1 bg-good text-good-foreground">
-            <Check className="size-3" />
-            pass
-          </Badge>
-        ) : (
-          <Badge variant="destructive" className="gap-1">
-            <X className="size-3" />
-            fail
-          </Badge>
-        )}
-      </span>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="flex items-center gap-2">
+          {detail}
+          {ok ? (
+            <Badge className="gap-1 bg-good text-good-foreground">
+              <Check className="size-3" />
+              pass
+            </Badge>
+          ) : (
+            <Badge variant="destructive" className="gap-1">
+              <X className="size-3" />
+              fail
+            </Badge>
+          )}
+        </span>
+      </div>
+      {note}
     </div>
   );
 }
@@ -117,7 +121,7 @@ export default async function ActionsPage() {
                   </Badge>
                 </div>
                 <span className="text-xs text-muted-foreground">
-                  {new Date(a.created_at).toLocaleString()} · prompt {a.prompt_version}
+                  {formatTimestamp(a.created_at)} · prompt {a.prompt_version}
                 </span>
               </CardHeader>
               <CardContent className="pt-2">
@@ -157,6 +161,13 @@ export default async function ActionsPage() {
                           ok={!!c.fidelity_passed}
                           label="Numeric fidelity"
                           detail={c.unsupported_numbers?.length ? <span className="font-mono text-xs">{c.unsupported_numbers.join(", ")}</span> : null}
+                          note={
+                            !c.fidelity_passed ? (
+                              <p className="text-[11px] leading-snug text-muted-foreground">
+                                Flagged tokens are checked literally against the evidence pack; p-value thresholds and dates can be false positives. A reviewer judges.
+                              </p>
+                            ) : null
+                          }
                         />
                         <ControlRow
                           ok={!c.unknown_ids?.length}
@@ -209,7 +220,7 @@ export default async function ActionsPage() {
                       {a.reviews.map((rv: any, i: number) => (
                         <p key={i} className="text-sm">
                           <b>{rv.decision}</b>
-                          {rv.reason_code ? ` · ${rv.reason_code}` : ""} by {rv.reviewer} · {new Date(rv.at).toLocaleString()}
+                          {rv.reason_code ? ` · ${rv.reason_code}` : ""} by {rv.reviewer} · {formatTimestamp(rv.at)}
                           {rv.comment ? <span className="text-muted-foreground"> · “{rv.comment}”</span> : null}
                         </p>
                       ))}

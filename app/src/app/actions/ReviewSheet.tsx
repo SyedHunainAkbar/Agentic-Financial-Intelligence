@@ -37,24 +37,27 @@ type Action = {
   prompt_version: string;
 };
 
-function Control({ ok, label, detail }: { ok: boolean; label: string; detail?: string }) {
+function Control({ ok, label, detail, note }: { ok: boolean; label: string; detail?: string; note?: string }) {
   return (
-    <div className="flex items-center justify-between gap-2 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="flex items-center gap-2">
-        {detail && <span className="font-mono text-xs">{detail}</span>}
-        {ok ? (
-          <Badge className="gap-1 bg-good text-good-foreground">
-            <Check className="size-3" />
-            pass
-          </Badge>
-        ) : (
-          <Badge variant="destructive" className="gap-1">
-            <X className="size-3" />
-            fail
-          </Badge>
-        )}
-      </span>
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span className="text-muted-foreground">{label}</span>
+        <span className="flex items-center gap-2">
+          {detail && <span className="font-mono text-xs">{detail}</span>}
+          {ok ? (
+            <Badge className="gap-1 bg-good text-good-foreground">
+              <Check className="size-3" />
+              pass
+            </Badge>
+          ) : (
+            <Badge variant="destructive" className="gap-1">
+              <X className="size-3" />
+              fail
+            </Badge>
+          )}
+        </span>
+      </div>
+      {note && <p className="text-[11px] leading-snug text-muted-foreground">{note}</p>}
     </div>
   );
 }
@@ -146,7 +149,12 @@ export function ReviewSheet({ action, n8nLink }: { action: Action; n8nLink: stri
           <div className="rounded-md border bg-muted/40 p-3">
             <div className="mb-2 text-sm font-semibold">Control checks</div>
             <div className="flex flex-col gap-1.5">
-              <Control ok={!!c.fidelity_passed} label="Numeric fidelity" detail={c.unsupported_numbers?.length ? c.unsupported_numbers.join(", ") : undefined} />
+              <Control
+                ok={!!c.fidelity_passed}
+                label="Numeric fidelity"
+                detail={c.unsupported_numbers?.length ? c.unsupported_numbers.join(", ") : undefined}
+                note={!c.fidelity_passed ? "Flagged tokens are checked literally against the evidence pack; p-value thresholds and dates can be false positives. A reviewer judges." : undefined}
+              />
               <Control ok={!c.unknown_ids?.length} label="Citations (known IDs)" detail={c.unknown_ids?.length ? c.unknown_ids.join(", ") : undefined} />
               <Control ok={!c.authority_violation} label="Authority (within bounds)" />
             </div>

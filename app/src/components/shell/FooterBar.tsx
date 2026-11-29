@@ -1,3 +1,7 @@
+import { Github } from "lucide-react";
+
+const SOURCE_URL = "https://github.com/SyedHunainAkbar/Agentic-Financial-Intelligence";
+
 export type FooterMeta = {
   dataAsOf: string | null;
   experimentId: string | null;
@@ -21,6 +25,15 @@ export function FooterBar({ meta }: { meta: FooterMeta }) {
       <Item label="Experiment" value={meta.experimentId ?? "n/a"} />
       <Item label="Model" value={meta.model ?? "n/a"} />
       <Item label="Region" value={meta.region} />
+      <a
+        href={SOURCE_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="ml-auto flex items-center gap-1 text-muted-foreground hover:text-foreground"
+      >
+        <Github className="size-3" />
+        Source code
+      </a>
     </footer>
   );
 }

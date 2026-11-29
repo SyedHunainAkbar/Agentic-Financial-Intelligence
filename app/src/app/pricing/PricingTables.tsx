@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AlertActions } from "@/components/PricingTools";
 import { AlertTriangle, Mail, MailCheck, ShieldAlert } from "lucide-react";
 import { post } from "@/lib/client";
+import { formatTimestamp } from "@/lib/format";
 
 export function PeerRatesTable({ data, target = "capone_quicksilver" }: { data: any[]; target?: string }) {
   const cols: DataColumn<any>[] = [
@@ -46,8 +47,7 @@ export function PeerRatesTable({ data, target = "capone_quicksilver" }: { data: 
 
 function fmtEmailed(ts: string | null): string {
   if (!ts) return "";
-  const d = new Date(ts);
-  return Number.isNaN(d.getTime()) ? String(ts) : d.toLocaleString();
+  return formatTimestamp(ts, String(ts));
 }
 
 // Red flags as a card list: type badge, date, full wrapped message, owner,

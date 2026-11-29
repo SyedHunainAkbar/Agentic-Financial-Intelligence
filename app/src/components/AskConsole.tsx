@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { formatTimestamp } from "@/lib/format";
 
 const PRESETS = [
   { tag: "Expected: PROCEED", text: "Measure which consumer priorities move Capital One Quicksilver into AI assistants' top 3 flat rate cash back recommendations.", model: "gpt-5.4-nano" },
@@ -54,7 +55,7 @@ function Pipeline({ r }: { r: Req }) {
   const measuring = !!r.experiment_id;
   const done = r.planned_runs ? r.complete + r.failed >= r.planned_runs : false;
   const steps = [
-    { k: "Queued", d: new Date(r.created_at).toLocaleTimeString(), st: "done" },
+    { k: "Queued", d: formatTimestamp(r.created_at), st: "done" },
     { k: "AFI 01 gate", d: stopped ? s.replaceAll("_", " ") : gateDone ? "PROCEED" : s === "VALIDATING" ? "Validating" : "Waiting for n8n poll", st: stopped ? "stop" : gateDone ? "done" : "live" },
     { k: "Experiment", d: measuring ? `${r.planned_runs} randomized runs` : stopped ? "0 runs spent" : "Pending", st: stopped ? "stop" : measuring ? "done" : "" },
     { k: "AFI 02 measurement", d: measuring ? `${r.complete} of ${r.planned_runs} complete` : "", st: done ? "done" : measuring ? "live" : "" },

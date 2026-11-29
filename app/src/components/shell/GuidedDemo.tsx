@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Play, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -51,6 +51,8 @@ export function GuidedDemo() {
   const active = demoParam !== null;
   const index = Math.min(Math.max(Number(demoParam) || 0, 0), STEPS.length - 1);
   const [rect, setRect] = useState<DOMRect | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [cardPos, setCardPos] = useState<{ top: number; left: number } | null>(null);
 
   const step = STEPS[index];
 
@@ -124,6 +126,41 @@ export function GuidedDemo() {
     return () => document.removeEventListener("keydown", onKey);
   }, [active, index, setStep, exit]);
 
+  // Position the floating card relative to the highlighted element: below when
+  // there is room, otherwise above; docked bottom-center when the element is
+  // taller than 60% of the viewport or when there is no element. Always clamped
+  // inside the viewport with a 16px margin and top >= 72px (under the top bar).
+  useLayoutEffect(() => {
+    if (!active) return;
+    const MARGIN = 16;
+    const TOP_MIN = 72;
+    const GAP = 12;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const card = cardRef.current;
+    const w = card?.offsetWidth ?? Math.min(420, vw - 2 * MARGIN);
+    const h = card?.offsetHeight ?? 220;
+
+    // No element, or element too tall: dock bottom-center.
+    if (!rect || rect.height > vh * 0.6) {
+      setCardPos({ top: vh - h - MARGIN, left: Math.round((vw - w) / 2) });
+      return;
+    }
+
+    const roomBelow = vh - rect.bottom - GAP;
+    const roomAbove = rect.top - GAP;
+    let top: number;
+    if (roomBelow >= h + MARGIN) top = rect.bottom + GAP;
+    else if (roomAbove >= h + MARGIN) top = rect.top - GAP - h;
+    else top = vh - h - MARGIN; // neither side fits: pin to the bottom
+
+    // Horizontally center on the element, then clamp.
+    let left = rect.left + rect.width / 2 - w / 2;
+    left = Math.min(Math.max(left, MARGIN), vw - w - MARGIN);
+    top = Math.min(Math.max(top, TOP_MIN), vh - h - MARGIN);
+    setCardPos({ top: Math.round(top), left: Math.round(left) });
+  }, [active, rect, index]);
+
   if (!active) {
     return (
       <Button variant="outline" size="sm" className="hidden h-8 gap-1.5 sm:inline-flex" onClick={start}>
@@ -136,7 +173,11 @@ export function GuidedDemo() {
   return (
     <>
       <Spotlight rect={rect} />
-      <div className="fixed bottom-6 left-1/2 z-[95] w-[min(92vw,420px)] -translate-x-1/2 rounded-lg border bg-popover p-4 shadow-xl">
+      <div
+        ref={cardRef}
+        className="fixed z-[95] w-[min(92vw,420px)] rounded-lg border bg-popover p-4 shadow-xl"
+        style={cardPos ? { top: cardPos.top, left: cardPos.left } : { top: 72, left: 16, visibility: "hidden" }}
+      >
         <div className="flex items-center justify-between">
           <span className="eyebrow">Guided tour · {index + 1}/{STEPS.length}</span>
           <button onClick={exit} aria-label="Exit tour" className="text-muted-foreground hover:text-foreground">

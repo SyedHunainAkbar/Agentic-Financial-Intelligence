@@ -1,11 +1,57 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { PanelLeftClose, PanelLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { NAV } from "@/lib/nav";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+
+const AUTHOR_URL = "https://github.com/SyedHunainAkbar";
+const AUTHOR_AVATAR = "https://github.com/SyedHunainAkbar.png";
+
+function AuthorCard({ collapsed }: { collapsed: boolean }) {
+  const avatar = (
+    <Image
+      src={AUTHOR_AVATAR}
+      alt="Syed Hunain Akbar"
+      width={28}
+      height={28}
+      className="size-7 shrink-0 rounded-full border"
+    />
+  );
+  if (collapsed) {
+    return (
+      <div className="flex justify-center border-t p-2">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <a href={AUTHOR_URL} target="_blank" rel="noopener noreferrer" aria-label="Syed Hunain Akbar on GitHub">
+              {avatar}
+            </a>
+          </TooltipTrigger>
+          <TooltipContent side="right">Syed Hunain Akbar · GitHub</TooltipContent>
+        </Tooltip>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2.5 border-t p-3">
+      {avatar}
+      <div className="min-w-0">
+        <div className="truncate text-sm font-medium">Syed Hunain Akbar</div>
+        <a
+          href={AUTHOR_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+        >
+          Built by · GitHub
+        </a>
+      </div>
+    </div>
+  );
+}
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -77,6 +123,7 @@ export function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle:
       <div className="flex-1 overflow-y-auto">
         <SidebarNav collapsed={collapsed} />
       </div>
+      <AuthorCard collapsed={collapsed} />
       <div className={cn("border-t p-2", collapsed ? "flex justify-center" : "")}>
         <Button variant="ghost" size="icon-sm" onClick={onToggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
           {collapsed ? <PanelLeft className="size-4" /> : <PanelLeftClose className="size-4" />}
