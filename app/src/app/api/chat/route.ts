@@ -46,7 +46,14 @@ export async function POST(req: Request) {
     // source, the AI fallback, and the "verified grounded answer" when a
     // safeguard trips.
     const grounded = await groundedAnswer(intent, target);
-    const groundedCheck = validate(grounded.answer, grounded.citations, pack);
+    // Validate the grounded answer against the context pack plus the tool rows
+    // it was composed from (e.g. O3 pass-through beta), so cited tool IDs resolve.
+    const groundedPack = {
+      ...pack,
+      items: [...pack.items, ...grounded.rows],
+      byId: { ...pack.byId, ...Object.fromEntries(grounded.rows.map((r) => [r.id, r])) },
+    };
+    const groundedCheck = validate(grounded.answer, grounded.citations, groundedPack as any);
 
     // Retrieval for the Sources drawer (both modes show it).
     let sources: { id: string; title: string; source: string; score: number; bm25Rank: number; vecRank: number | null }[] = [];
@@ -81,7 +88,7 @@ export async function POST(req: Request) {
         numeric_check: groundedCheck.numeric_check,
         unsupported: groundedCheck.unsupported,
         steps: grounded.steps,
-        pack: pack.items.filter((it) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
+        pack: (groundedPack.items as any[]).filter((it: any) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
       });
     }
 
@@ -99,7 +106,7 @@ export async function POST(req: Request) {
         numeric_check: groundedCheck.numeric_check,
         unsupported: groundedCheck.unsupported,
         steps: grounded.steps,
-        pack: pack.items.filter((it) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
+        pack: (groundedPack.items as any[]).filter((it: any) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
       });
     }
 
@@ -141,7 +148,7 @@ export async function POST(req: Request) {
           latency_ms: latencyMs,
           tokens: totalTokens,
           cost_usd: +costUsd(promptTokens, completionTokens).toFixed(5),
-          pack: pack.items.filter((it) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
+          pack: (groundedPack.items as any[]).filter((it: any) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
         });
       }
 
@@ -180,7 +187,7 @@ export async function POST(req: Request) {
         unsupported: groundedCheck.unsupported,
         steps: grounded.steps,
         latency_ms: latencyMs,
-        pack: pack.items.filter((it) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
+        pack: (groundedPack.items as any[]).filter((it: any) => groundedCheck.citations.includes(it.id)).map(({ id, label, value, detail }) => ({ id, label, value, detail })),
       });
     }
   } catch (e) {
