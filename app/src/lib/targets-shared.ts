@@ -1,5 +1,5 @@
 // Client-safe target types and constants (no server-only imports).
-export type Target = { product_id: string; issuer: string; product_name: string; label: string };
+export type Target = { product_id: string; issuer: string; product_name: string; label: string; evidence?: "SUFFICIENT" | "INSUFFICIENT"; recommended?: number; runs?: number };
 
 export const DEFAULT_TARGET = "capone_quicksilver";
 

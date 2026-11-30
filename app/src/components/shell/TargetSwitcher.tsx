@@ -46,20 +46,32 @@ export function TargetSwitcher({ targets }: { targets: Target[] }) {
           <ChevronsUpDown className="ml-auto size-3.5 shrink-0 opacity-50" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-[280px]">
-        <DropdownMenuLabel className="text-xs text-muted-foreground">
-          Products with sufficient evidence
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        {targets.map((t) => (
-          <DropdownMenuItem key={t.product_id} onSelect={() => select(t.product_id)} className="gap-2">
-            <Check className={cn("size-4", t.product_id === activeId ? "opacity-100 text-primary" : "opacity-0")} />
-            <span className="flex flex-col">
-              <span className="text-sm">{t.product_name}</span>
-              <span className="text-xs text-muted-foreground">{t.issuer}</span>
-            </span>
-          </DropdownMenuItem>
-        ))}
+      <DropdownMenuContent align="start" className="max-h-[70vh] w-[300px] overflow-y-auto">
+        {([
+          ["SUFFICIENT", "Sufficient evidence (drivers estimated)"],
+          ["INSUFFICIENT", "Insufficient evidence (visibility only)"],
+        ] as const).map(([group, title], gi) => {
+          const items = targets.filter((t) => (t.evidence ?? "SUFFICIENT") === group);
+          if (!items.length) return null;
+          return (
+            <div key={group}>
+              {gi > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuLabel className="text-xs text-muted-foreground">{title}</DropdownMenuLabel>
+              {items.map((t) => (
+                <DropdownMenuItem key={t.product_id} onSelect={() => select(t.product_id)} className="gap-2">
+                  <Check className={cn("size-4", t.product_id === activeId ? "opacity-100 text-primary" : "opacity-0")} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm">{t.product_name}</span>
+                    <span className="text-xs text-muted-foreground">{t.issuer}</span>
+                  </span>
+                  {t.runs ? (
+                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{t.recommended}/{t.runs}</span>
+                  ) : null}
+                </DropdownMenuItem>
+              ))}
+            </div>
+          );
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   );

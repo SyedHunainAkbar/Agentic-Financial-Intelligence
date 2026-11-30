@@ -9,13 +9,16 @@ export type { Target } from "./targets-shared";
 // evidence in the primary experiment, ordered by recommendation rate. Falls back
 // to the tracked flat-cash-back products if the view is unavailable.
 export async function getTargets(experimentId = PRIMARY_EXPERIMENT): Promise<Target[]> {
-  let rows: { product_id: string; issuer: string; product_name: string }[] = [];
+  let rows: { product_id: string; issuer: string; product_name: string; evidence?: string; recommended?: number; runs?: number }[] = [];
   try {
+    // Every tracked card: SUFFICIENT first (estimated drivers), then INSUFFICIENT
+    // (visibility only, effects not estimated), each ordered by recommendation rate.
     rows = await q(
-      `select v.product_id, v.issuer, v.product_name
+      `select v.product_id, v.issuer, v.product_name, upper(v.evidence) as evidence,
+              v.recommended::int as recommended, v.runs::int as runs
          from afi.v_peer_visibility v
-        where v.experiment_id = $1 and upper(v.evidence) = 'SUFFICIENT'
-        order by v.rate desc`,
+        where v.experiment_id = $1
+        order by (upper(v.evidence) = 'SUFFICIENT') desc, v.rate desc`,
       [experimentId]
     );
   } catch {
@@ -36,8 +39,13 @@ export async function getTargets(experimentId = PRIMARY_EXPERIMENT): Promise<Tar
   }
 
   const targets: Target[] = rows.map((r) => ({
-    ...r,
+    product_id: r.product_id,
+    issuer: r.issuer,
+    product_name: r.product_name,
     label: `${r.issuer} ${r.product_name}`,
+    evidence: r.evidence === "INSUFFICIENT" ? "INSUFFICIENT" : r.evidence === "SUFFICIENT" ? "SUFFICIENT" : undefined,
+    recommended: r.recommended,
+    runs: r.runs,
   }));
 
   if (!targets.some((t) => t.product_id === DEFAULT_TARGET)) {
