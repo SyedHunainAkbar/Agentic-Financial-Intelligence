@@ -37,11 +37,12 @@ export function TargetSwitcher({ targets }: { targets: Target[] }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-8 max-w-[260px] justify-start gap-2 font-normal">
+        <Button variant="outline" size="sm" className="h-8 max-w-[360px] justify-start gap-2 font-normal" title={active?.label}>
           <Crosshair className="size-3.5 text-primary" />
           <span className="truncate">
             <span className="text-muted-foreground">Target: </span>
-            <span className="font-medium">{active?.label ?? "Select"}</span>
+            <span className="font-medium">{active ? active.product_name : "Select"}</span>
+            {active ? <span className="text-muted-foreground"> · {active.issuer}</span> : null}
           </span>
           <ChevronsUpDown className="ml-auto size-3.5 shrink-0 opacity-50" />
         </Button>
