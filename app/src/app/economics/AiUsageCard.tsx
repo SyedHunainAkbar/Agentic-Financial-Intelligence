@@ -29,7 +29,7 @@ export async function AiUsageCard() {
             </div>
             <div>
               <dt className="eyebrow">Cost</dt>
-              <dd className="mt-1 font-mono text-xl tabnum">${u.costUsd.toFixed(2)}</dd>
+              <dd className="mt-1 font-mono text-xl tabnum">${u.costUsd.toFixed(4)}</dd>
             </div>
             <div>
               <dt className="eyebrow">Fallback rate</dt>
