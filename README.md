@@ -2,11 +2,13 @@
 
 **A governed decision platform that measures how AI assistants recommend credit cards, monitors competitive pricing every day, and turns the evidence into actions a human must approve.**
 
-[![CI](https://img.shields.io/badge/CI-passing-0F766E)](#) [![License: MIT](https://img.shields.io/badge/License-MIT-informational)](LICENSE) [![Deployed on Vercel](https://img.shields.io/badge/Vercel-deployed-black)](#)
+[![Live app](https://img.shields.io/badge/Live_app-Vercel-black?logo=vercel)](https://agentic-financial-intelligence.vercel.app) [![License: MIT](https://img.shields.io/badge/License-MIT-informational)](LICENSE) ![Tests](https://img.shields.io/badge/production_tests-15%2F15_passing-0F766E)
 
-`Next.js on Vercel` · `PostgreSQL / Supabase` · `n8n` · `Managed OpenAI endpoint` · `Model Context Protocol` · `Python (Firth logistic, LPM)`
+`Next.js 15 / TypeScript` · `PostgreSQL / Supabase` · `n8n (4 workflows)` · `Agentic RAG` · `Model Context Protocol` · `Python (Firth logistic, LPM)`
 
-> **Live app:** `https://<your-app>.vercel.app` &nbsp;·&nbsp; **MCP endpoint:** `https://<your-app>.vercel.app/api/mcp` (read only)
+> **Live app:** [agentic-financial-intelligence.vercel.app](https://agentic-financial-intelligence.vercel.app) &nbsp;·&nbsp; **MCP endpoint:** `https://agentic-financial-intelligence.vercel.app/api/mcp` (read only)
+
+![AFI Executive Briefing](docs/images/briefing.png)
 
 ---
 
@@ -20,12 +22,12 @@ Capital One Quicksilver is the public case study. All data is public, synthetica
 
 From 238 completed runs (233 on validated v2 prompts) across 16 randomized consumer profiles:
 
-- **8.6% overall** — Quicksilver reached an AI assistant's top 3 in 20 of 233 runs.
-- **80% in the strongest profile** — 12 of 15 runs, when the shopper wants simplicity and no annual fee, pays in full, and is not maximizing rewards. Twelve of sixteen profiles never recommended it.
-- **Highest rate at 18.74%, +25 bps to the median** — the highest of its four verified peers, and 100 bps above the lowest; AFI 04 raises this as a red flag routed to human review.
-- **Pass-through β 1.03** — a Fed move passes through to card APR roughly one for one, so rank is stable across Hold, Cut and Hike scenarios.
-- **$0.49 per experiment** — the measured token cost of all 238 runs at list-price assumptions.
-- **107× value to cost** — analyst time saved per experiment relative to that model cost. Model cost is negligible; value is driven by analyst time and decision quality.
+- **8.6% overall**: Quicksilver reached an AI assistant's top 3 in 20 of 233 runs.
+- **80% in the strongest profile**: 12 of 15 runs, when the shopper wants simplicity and no annual fee, pays in full, and is not maximizing rewards. Twelve of sixteen profiles never recommended it.
+- **Highest rate at 18.74%, +25 bps to the median**: the highest of its four verified peers, and 100 bps above the lowest; AFI 04 raises this as a red flag routed to human review.
+- **Pass-through β 1.03**: a Fed move passes through to card APR roughly one for one, so rank is stable across Hold, Cut and Hike scenarios.
+- **$0.49 per experiment**: the measured token cost of all 238 runs at list-price assumptions.
+- **107× value to cost**: analyst time saved per experiment relative to that model cost. Model cost is negligible; value is driven by analyst time and decision quality.
 
 Simplicity (+17 pp) and no annual fee (+10 pp) pull Quicksilver into the top 3; rewards maximization (−16 pp) pushes it out; APR importance is not significant. A Firth penalized logistic regression and a linear probability model agree within half a point on every factor.
 
@@ -59,17 +61,43 @@ flowchart TB
 
 ## Features
 
-| Area | What it does | Screenshot |
-|---|---|---|
-| **Executive Briefing & AI Shelf Map** | A one-screen headline, four live KPIs, and an interactive scatter of every tracked card by APR and AI recommendation rate. | ![Briefing](docs/images/app_architecture.png) |
-| **Intelligence** | Firth logistic, AME and linear estimates per factor with intervals and p-values, and a profile matrix. | ![Intelligence](docs/images/app_intelligence.png) |
-| **Pricing & APR Outlook** | Daily position vs peers, red flags routed to a human and emailed once, and FOMC scenario ranks. | ![Pricing](docs/images/app_pricing.png) |
-| **Ask AFI** | A deterministic gate rejects requests to act or guarantee an outcome before any model runs. | ![Ask](docs/images/app_ask_pipeline.png) |
-| **Evidence Chat** | Grounded answers cited to measured runs and verified rates, with a numeric-fidelity check. | — |
-| **Actions** | The agent proposes, deterministic controls check it, and a person approves, revises, rejects or escalates in the app. | — |
-| **Orchestration & MCP** | Live queue, event timeline, and a read-only Model Context Protocol endpoint for any AI client. | — |
+| Area | What it does |
+|---|---|
+| **Executive Briefing and AI Shelf Map** | One screen headline, four live KPIs and a scatter of every tracked card by APR and AI recommendation rate, for any of 14 target cards. |
+| **AI Analyst (agentic RAG)** | Plans and calls up to 5 read only tools over the evidence layer, retrieves with BM25, and cites every row it uses; an uncited answer triggers a cited synthesis or a safe fallback. |
+| **Grounded answers** | A deterministic mode answers from verified data with no generation, and a numeric check flags any figure that does not match its source row. |
+| **Intelligence** | Firth logistic, average marginal effects and linear estimates per factor, with intervals, p values and a 16 profile matrix. |
+| **Pricing and APR Outlook** | Daily position against peers, red flags emailed once to a human, a rate and revenue scenario lab, and FOMC scenarios with a pass through of 1.03. |
+| **Actions and human review** | The agent proposes, five deterministic controls check it, and a person approves, revises, rejects or escalates with a reason code that feeds the next proposal. |
+| **Scenarios** | 15 one click test cases covering normal, edge, rejection, failure and human review paths, all passing in production. |
+| **Orchestration, economics and MCP** | Live queue and event timeline, per call token and cost ledger, and a read only MCP endpoint for any AI client. |
+
+<table>
+<tr><td><img src="docs/images/ai_analyst.png" alt="AI Analyst with cited evidence"/><br/><sub><b>AI Analyst:</b> agentic tool loop with cited evidence</sub></td>
+<td><img src="docs/images/human_review.png" alt="Human review"/><br/><sub><b>Actions:</b> deterministic controls, then a human decision</sub></td></tr>
+<tr><td><img src="docs/images/intelligence_factors.png" alt="Factor effects"/><br/><sub><b>Intelligence:</b> factor coefficients and intervals</sub></td>
+<td><img src="docs/images/pricing_monitor.png" alt="Pricing monitor"/><br/><sub><b>Pricing:</b> daily position and red flags</sub></td></tr>
+<tr><td><img src="docs/images/scenarios.png" alt="Scenarios"/><br/><sub><b>Scenarios:</b> 15 production test cases</sub></td>
+<td><img src="docs/images/ai_analyst_trace.png" alt="Agent trace"/><br/><sub><b>Agent trace:</b> every tool call inspectable</sub></td></tr>
+</table>
+
+### n8n orchestration
+
+<table>
+<tr><td><img src="docs/images/n8n/afi01_intake.png" alt="AFI 01"/><br/><sub><b>AFI 01</b> Intake gate</sub></td>
+<td><img src="docs/images/n8n/afi02_measurement.png" alt="AFI 02"/><br/><sub><b>AFI 02</b> Measurement engine</sub></td></tr>
+<tr><td><img src="docs/images/n8n/afi03_strategic_action.png" alt="AFI 03"/><br/><sub><b>AFI 03</b> Strategic action and human review</sub></td>
+<td><img src="docs/images/n8n/afi04_pricing_monitor.png" alt="AFI 04"/><br/><sub><b>AFI 04</b> Daily pricing monitor</sub></td></tr>
+</table>
 
 ![Recommendation rate by consumer profile](docs/images/AFI_40_Quicksilver_Cell_Rates.png)
+
+## Testing and reliability
+
+- **15 of 15 production test cases pass**, run live against the deployed app and published workflows; each is one click on the Scenarios page.
+- **Extraction contract:** exact three recommendation compliance rose from 60% to 100% on the same inputs after a prompt redesign and a deterministic check; 238 of 240 runs then certified, with 2 safe skips and no fabricated rows.
+- **Fail closed AI:** per IP and global budgets, a logged usage ledger, 20 second timeouts, and grounded fallbacks mean the product never fails open.
+- **Unit tests** cover chat grounding, retrieval, the agent loop and budgets (`npm test`).
 
 ## How it is governed
 
@@ -82,7 +110,7 @@ flowchart TB
 ## Engineering decisions
 
 - **A queue, not webhooks.** The orchestrator runs on a private machine. The app writes requests and jobs to Postgres and n8n claims them atomically with `FOR UPDATE SKIP LOCKED`. Nothing on the orchestrator is exposed to the internet, and the app keeps serving evidence when n8n is offline.
-- **Grounded chat fallback.** Evidence Chat builds a context pack with IDs and calls the model only when a key is configured. On any error or a 15-second timeout, it answers from the same pack with a keyword-matched template and identical citations, so the feature never fails open or fabricates a number.
+- **Grounded chat fallback.** Evidence Chat builds a context pack with IDs and calls the model only when a key is configured. On any error or a 20 second timeout, it answers from the same pack with a keyword-matched template and identical citations, so the feature never fails open or fabricates a number.
 - **No daily APR forecast.** Across 24 rolling-origin backtests, no candidate model (ARIMAX on prime, damped ETS) beat the no-change forecast at any horizon. Rather than ship a forecast that is not better than naive, AFI reports the no-change value with intervals derived from the backtest errors, and models rate moves through transparent FOMC scenarios instead.
 
 ## Run it yourself
@@ -92,7 +120,7 @@ flowchart TB
 3. Install and run the app: `cd app && npm install && npm run dev`.
 4. Import the four workflows from `n8n/` into your own n8n instance with your credentials; they poll Postgres and need no inbound exposure.
 5. Deploy `app/` to Vercel, setting the same environment variables; the included `vercel.json` schedules the daily keepalive and alert crons.
-6. Optional: connect an MCP client with `{ "mcpServers": { "afi": { "command": "npx", "args": ["mcp-remote", "https://<your-app>.vercel.app/api/mcp"] } } }`.
+6. Optional: connect an MCP client with `{ "mcpServers": { "afi": { "command": "npx", "args": ["mcp-remote", "https://agentic-financial-intelligence.vercel.app/api/mcp"] } } }`.
 
 ## Repository
 
@@ -107,4 +135,4 @@ evidence/   Curated execution screenshots
 
 ---
 
-Author: **Syed Hunain Akbar** · [GitHub](https://github.com/SyedHunainAkbar)
+Built by **Syed Hunain Akbar** · [LinkedIn](https://www.linkedin.com/in/syed-hunain-akbar/) · [GitHub](https://github.com/SyedHunainAkbar)
