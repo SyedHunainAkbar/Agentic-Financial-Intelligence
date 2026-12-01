@@ -31,6 +31,21 @@ From 238 completed runs (233 on validated v2 prompts) across 16 randomized consu
 
 Simplicity (+17 pp) and no annual fee (+10 pp) pull Quicksilver into the top 3; rewards maximization (−16 pp) pushes it out; APR importance is not significant. A Firth penalized logistic regression and a linear probability model agree within half a point on every factor.
 
+## Data science and predictive analytics
+
+| Method | Purpose | Result |
+|---|---|---|
+| Randomized 2⁴ factorial design | Isolate the causal effect of four consumer priorities on AI recommendations | 16 profiles, 238 of 240 runs certified |
+| Firth penalized logistic regression | Estimate each factor's effect when many cells have few or zero positives | Simplicity +17.4 pp, no annual fee +10.5 pp, rewards seeking −15.7 pp; APR not significant |
+| Average marginal effects and linear probability model | Translate odds into percentage points and check robustness | Both models agree within half a point on every factor |
+| Wilson confidence intervals | Honest uncertainty on small sample rates | 8.6% overall (5.6% to 12.9%); 80% in the strongest profile |
+| Multi target inference with evidence sufficiency | Estimate drivers for every tracked card, not only the case study | Cards with too few positives are labeled insufficient rather than estimated |
+| APR pass through regression (FRED prime vs card APR) | Predict how card rates move with Fed policy | β 1.03; FOMC hold, cut and hike scenarios |
+| Rolling origin backtests (ARIMAX, damped ETS vs naive) | Test whether a daily APR forecast adds value | 24 backtests; no model beat no change, so AFI reports intervals instead of a false forecast |
+| Market concentration (HHI) | Measure how concentrated AI recommendations are | HHI 1,989 across the peer group |
+
+The Python inference lives in [`ml/`](ml) and writes its estimates back to Postgres, where the app, the agent and the MCP server read them.
+
 ## Architecture
 
 ```mermaid
